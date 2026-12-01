@@ -12,7 +12,13 @@ dependencies = ["paho-mqtt==2.1.0", "jsonschema==4.23.0", "rfc3339-validator==0.
 [project.optional-dependencies]
 dev = ["pytest==8.3.5", "PyYAML==6.0.2", "websocket-client==1.8.0"]
 competition-video = ["aiortc>=1.10,<2"]
-competition-vision = ["ultralytics>=8,<9"]
+competition-vision = [
+    "ultralytics>=8,<9",
+    # Intel macOS uses the PyTorch 2.2 NumPy 1.x bridge. Newer OpenCV
+    # releases require NumPy 2, so constrain both packages together.
+    "numpy>=1.26.4,<2; platform_system == 'Darwin' and platform_machine == 'x86_64'",
+    "opencv-python>=4.8,<4.12; platform_system == 'Darwin' and platform_machine == 'x86_64'",
+]
 motor-control = ["pyserial==3.5"]
 
 [project.scripts]

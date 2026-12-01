@@ -2,6 +2,14 @@
 
 Espaço dedicado à captura da webcam, detecção de marcadores AprilTag (`tag36h11`) e cálculo de controle de aproximação do Rover, respeitando a máquina de estados e os contratos versionados em `shared/contracts/`.
 
+## Inferência ao vivo na estação base
+
+`apps/rover/roboticrover_pi3/station_vision.py` executa YOLO na estação base sobre o vídeo WHEP recebido da Pi. É iniciado automaticamente por `inicia_comunicacao.py`, nos modos local e competição. Só infere em `BUSCA` e `APROXIMACAO`, com o Rover conectado e sem autorização manual, usando o quadro mais recente disponível.
+
+A dashboard exibe classe, confiança e bounding boxes sobre o vídeo do Rover. O alternador **Detecção de peças**, no canto inferior esquerdo, controla tanto a inferência quanto sua exibição. A câmera da arena permanece independente. O serviço expõe a API somente no loopback da estação, porta 8891; o Node-RED disponibiliza `GET/POST /api/rover/vision` na mesma origem da dashboard.
+
+Instalação das dependências no Mac, configurações do modelo e roteiro de conferência visual estão em [INICIA_COMUNICACAO.md](../docs/INICIA_COMUNICACAO.md#detecção-de-peças-na-câmera-do-rover). Esse serviço é independente dos scripts de bancada abaixo e não executa navegação ou publica automaticamente detecções oficiais.
+
 ## Módulo `vision/seguidor_apriltag_pi3.py`
 
 Implementa o controlador proporcional de aproximação e a cinemática inversa diferencial validados em simulação, integrados com a máquina de estados do Rover (`APROXIMACAO` → `AGUARDANDO_PEGA` via `approach_completed()`).

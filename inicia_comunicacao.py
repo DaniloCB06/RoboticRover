@@ -158,6 +158,8 @@ def build_commands(mode, mac_ip, pi_dir, config):
     local = [
         ["mqtt", [str(ROOT / ".venv/bin/mosquitto"), "-c", str(ROOT / "infra/mqtt/mosquitto.local.conf")], 1883],
         ["video", forward, 8890],
+        ["visao", [str(PYTHON), "-m", "roboticrover_pi3.station_vision",
+                   "--whep", f"http://127.0.0.1:8890/rover/{config['COMPETITION_TEAM']}/whep"], 8891],
         ["dashboard", ["node-red", "--userDir", str(ROOT / ".runtime/pi3-bootstrap/node-red"),
                        "--settings", str(ROOT / "apps/station/node-red/settings.js"),
                        str(ROOT / "apps/station/node-red/flows.json")], 1880],
@@ -406,7 +408,7 @@ def main():
             if not os.access(file, os.X_OK):
                 raise SystemExit(f"Executável necessário não encontrado: {file}")
         for port, kind in ((1883, socket.SOCK_STREAM), (1880, socket.SOCK_STREAM),
-                           (8890, socket.SOCK_STREAM), (8190, socket.SOCK_DGRAM)):
+                           (8890, socket.SOCK_STREAM), (8891, socket.SOCK_STREAM), (8190, socket.SOCK_DGRAM)):
             port_free(port, kind)
         if mode == 2:
             for port in (arena.port, 8889):
@@ -424,6 +426,7 @@ def main():
             environment = dict(os.environ, **config, NODE_RED_HOST="127.0.0.1", PORT="1880",
                                MQTT_HOST="127.0.0.1", MQTT_PORT="1883", COMPETITION_LOCAL_MQTT_PORT="1883",
                                ROVER_CAMERA_PROTOCOL="whep", ROVER_CAMERA_HEALTH_URL="",
+                               STATION_VISION_URL="http://127.0.0.1:8891/vision",
                                ROVER_CAMERA_URL=f"http://127.0.0.1:8890/rover/{arena.team}/whep",
                                COMPETITION_ARENA_URL=f"http://{arena.host}:8080/arena.html" if mode == 2 else "")
             for name, command, port in local:
@@ -442,6 +445,7 @@ def main():
             launcher.start_remote(remote, remote_environment)
             print("\nServiços iniciados. Dashboard: http://127.0.0.1:1880/dashboard", flush=True)
             print(f"Vídeo local: http://127.0.0.1:8890/rover/{arena.team}", flush=True)
+            print("YOLO na estação: ativo em BUSCA/APROXIMAÇÃO; alternador no canto inferior esquerdo do vídeo.", flush=True)
             print(f"Logs do Mac: {RUNTIME}/{launcher.run_id}-*.log", flush=True)
             print("Pressione Ctrl+C para encerrar todos os processos desta execução.", flush=True)
             last_keepalive = time.monotonic()
