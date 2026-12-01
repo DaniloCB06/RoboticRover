@@ -154,12 +154,14 @@ class Controller:
                     (topic == "rover/cmd/modo" and data["mode"] == SAFE))
             if stop:
                 takeover = topic == "rover/cmd/manual" and data.get("take_control", False)
-                self.manual_authorized = ((self.manual_authorized or self.state in
-                                           ("CAPTURA_MANUAL", "AGUARDANDO_PEGA") or takeover)
-                                          and self.station_alive() and not self.faulted)
+                manual_stop = (topic == "rover/cmd/manual" and not takeover and self.manual_authorized
+                               and self.state in ("CAPTURA_MANUAL", "AGUARDANDO_PEGA")
+                               and self.station_alive() and not self.faulted)
+                self.manual_authorized = ((manual_stop or takeover) and self.station_alive() and not self.faulted)
                 if topic == "rover/cmd/manual":
                     self.control_target = data.get("target", "rover")
-                self.set_state(SAFE, "operator_stop")
+                self.set_state(self.state if manual_stop else SAFE,
+                               "manual_motion_stopped" if manual_stop else "operator_stop")
             else:
                 if not self.station_alive():
                     self.tick()

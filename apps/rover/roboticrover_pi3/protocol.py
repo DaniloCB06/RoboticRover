@@ -17,6 +17,7 @@ MANUAL_ACTIONS = frozenset({"AVANCAR", "RECUAR", "ESQUERDA", "DIREITA", "PARAR",
 TOPICS = {
     "rover/cmd/modo": "mode_command",
     "rover/cmd/manual": "manual_command",
+    "rover/cmd/navigation": "navigation_command",
     "station/heartbeat": "heartbeat",
 }
 
@@ -105,6 +106,19 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
                 raise ValueError("modo desconhecido")
             if "operator_override" in data and not isinstance(data["operator_override"], bool):
                 raise ValueError("operator_override deve ser booleano")
+        elif topic == "rover/cmd/navigation":
+            action = data.get("action")
+            if action not in {"target", "arrived", "reset_visits"}:
+                raise ValueError("evento de missão inválido; navegação física ainda não implementada")
+            if not isinstance(data.get("search_id"), str) or not data["search_id"]:
+                raise ValueError("sessão de busca ausente")
+            tag = data.get("tag")
+            if tag is not None and (type(tag) is not int or not 0 <= tag <= 65535):
+                raise ValueError("AprilTag inválida")
+            if action in {"target", "arrived"} and tag is None:
+                raise ValueError("AprilTag obrigatória")
+            if type(data.get("duration_ms")) is not int or not 0 < data["duration_ms"] <= 300:
+                raise ValueError("prazo de navegação inválido")
         else:
             if data.get("target", "rover") not in ("rover", "manipulator"):
                 raise ValueError("target inválido")

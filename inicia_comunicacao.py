@@ -90,6 +90,7 @@ from pathlib import Path
 directory = Path(__import__("sys").argv[1])
 os.chdir(directory)
 required = ["roboticrover_pi3.camera", "roboticrover_pi3.competition_video", "aiortc", "av", "dotenv", "paho.mqtt"]
+mission_events = importlib.util.find_spec("roboticrover_pi3.rover_navigation") is not None
 missing = [module for module in required if importlib.util.find_spec(module) is None]
 running = []
 for item in Path("/proc").iterdir():
@@ -108,6 +109,7 @@ for port, kind in ((8080, socket.SOCK_STREAM), (5002, socket.SOCK_DGRAM)):
         except OSError: ports.append(port)
 camera = Path("/dev/v4l/by-id/usb-Generic_USB2.0_PC_CAMERA-video-index0").exists()
 print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "missing": missing,
+                  "mission_events": mission_events,
                   "running": running, "ports": ports, "camera": camera,
                   "ffmpeg": __import__("shutil").which("ffmpeg")}))
 '''
@@ -155,11 +157,14 @@ def build_commands(mode, mac_ip, pi_dir, config):
     forward = [str(PYTHON), "-m", "roboticrover_pi3.competition_forward", "--host", mac_ip]
     if mode == 1:
         forward.append("--local-only")
+    vision = [str(PYTHON), "-m", "roboticrover_pi3.station_vision",
+              "--whep", f"http://127.0.0.1:8890/rover/{config['COMPETITION_TEAM']}/whep"]
+    if mode == 2:
+        vision.append("--competition-detections")
     local = [
         ["mqtt", [str(ROOT / ".venv/bin/mosquitto"), "-c", str(ROOT / "infra/mqtt/mosquitto.local.conf")], 1883],
         ["video", forward, 8890],
-        ["visao", [str(PYTHON), "-m", "roboticrover_pi3.station_vision",
-                   "--whep", f"http://127.0.0.1:8890/rover/{config['COMPETITION_TEAM']}/whep"], 8891],
+        ["visao", vision, 8891],
         ["dashboard", ["node-red", "--userDir", str(ROOT / ".runtime/pi3-bootstrap/node-red"),
                        "--settings", str(ROOT / "apps/station/node-red/settings.js"),
                        str(ROOT / "apps/station/node-red/flows.json")], 1880],
@@ -211,6 +216,8 @@ class Launcher:
         if result.returncode:
             raise RuntimeError("Não foi possível verificar a instalação na Pi:\n" + result.stderr.strip())
         info = json.loads(result.stdout)
+        if not info.get("mission_events"):
+            raise RuntimeError("Atualize o código apps/rover/roboticrover_pi3 na Pi: falta a integração de missão/manual/publicação.")
         if info["missing"]:
             raise RuntimeError("Faltam módulos na Pi: " + ", ".join(info["missing"]))
         if info["running"] or info["ports"]:
@@ -427,6 +434,7 @@ def main():
                                MQTT_HOST="127.0.0.1", MQTT_PORT="1883", COMPETITION_LOCAL_MQTT_PORT="1883",
                                ROVER_CAMERA_PROTOCOL="whep", ROVER_CAMERA_HEALTH_URL="",
                                STATION_VISION_URL="http://127.0.0.1:8891/vision",
+                               NAVIGATION_SOURCE=os.getenv("NAVIGATION_SOURCE", "station-navigation"),
                                ROVER_CAMERA_URL=f"http://127.0.0.1:8890/rover/{arena.team}/whep",
                                COMPETITION_ARENA_URL=f"http://{arena.host}:8080/arena.html" if mode == 2 else "")
             for name, command, port in local:
@@ -441,11 +449,12 @@ def main():
                                       MOTOR_PWM=str(args.motor_pwm), MOTOR_LEASE_MS="300",
                                       MOTOR_INVERT_LEFT="1" if args.invert_left else "0",
                                       MOTOR_INVERT_RIGHT="1" if args.invert_right else "0",
+                                      NAVIGATION_SOURCE=os.getenv("NAVIGATION_SOURCE", "station-navigation"),
                                       STATION_SOURCE=os.getenv("STATION_SOURCE", "station-nodered"))
             launcher.start_remote(remote, remote_environment)
             print("\nServiços iniciados. Dashboard: http://127.0.0.1:1880/dashboard", flush=True)
             print(f"Vídeo local: http://127.0.0.1:8890/rover/{arena.team}", flush=True)
-            print("YOLO na estação: ativo em BUSCA/APROXIMAÇÃO; alternador no canto inferior esquerdo do vídeo.", flush=True)
+            print("YOLO na estação: disponível no MANUAL e inicialmente desligado; publicação por botão ou ao sair do manual.", flush=True)
             print(f"Logs do Mac: {RUNTIME}/{launcher.run_id}-*.log", flush=True)
             print("Pressione Ctrl+C para encerrar todos os processos desta execução.", flush=True)
             last_keepalive = time.monotonic()

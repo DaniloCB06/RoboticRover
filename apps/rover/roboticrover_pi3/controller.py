@@ -62,11 +62,11 @@ class SimulatedController:
             return True
         return False
 
-    def approach_completed(self, *, at: Optional[float] = None) -> bool:
+    def approach_completed(self, *, at: Optional[float] = None, enter_manual: bool = False) -> bool:
         """Navigation reports completion; no timer pretends the robot has arrived."""
         if self.state != "APROXIMACAO" or not self.station_ok(at=at):
             return False
-        self.state = "AGUARDANDO_PEGA"
+        self.state = "CAPTURA_MANUAL" if enter_manual else "AGUARDANDO_PEGA"
         self.manual_authorized = True
         self.control_target = "manipulator"
         return True
@@ -83,8 +83,14 @@ class SimulatedController:
         # PARAR e SEGURO_ESPERA são aceitos em qualquer estado, sem necessidade de heartbeat.
         if ((packet.event_type == "mode_command" and data["mode"] == "SEGURO_ESPERA") or
                 (packet.event_type == "manual_command" and data["action"] == "PARAR")):
+            if (packet.event_type == "manual_command" and not data.get("take_control", False)
+                    and self.manual_authorized and self.station_ok(at=at)
+                    and self.state in {"CAPTURA_MANUAL", "AGUARDANDO_PEGA"}):
+                self.control_target = data.get("target", self.control_target)
+                return Decision(command_id, True, "manual_motion_stopped", self.state,
+                                control_target=self.control_target)
             self.state = "SEGURO_ESPERA"
-            self.manual_authorized = ((self.manual_authorized or data.get("take_control", False))
+            self.manual_authorized = (data.get("take_control", False)
                                       and self.station_ok(at=at))
             self.control_target = data.get("target", self.control_target)
             return Decision(command_id, True, "safe_state_requested", self.state,

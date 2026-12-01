@@ -70,6 +70,13 @@
     .eyebrow { font-size:10px; letter-spacing:1.4px; font-weight:650; color:var(--muted); text-transform:uppercase; }
     .summary-card strong { display:block; font-size:16px; margin:12px 0 6px; color:var(--blue); overflow-wrap:anywhere; }
     .summary-card small { color:var(--muted); font-size:11px; line-height:1.5; display:block; overflow-wrap:anywhere; }
+    .summary-card small.object-identified { color:var(--green); font-weight:600; }
+    .summary-card small.object-unwanted { color:var(--red); font-weight:600; }
+    .mission-bar { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:-8px 0 20px; padding:14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+    .mission-bar label { display:grid; gap:5px; color:var(--muted); font-size:11px; }
+    .mission-bar select { background:#09111d; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:8px; }
+    .mission-bar small { color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+    .mission-tags { display:grid; gap:5px; flex:1; min-width:150px; }
     .log-panel { margin-top:22px; border:1px solid var(--line); border-radius:14px; background:var(--panel); overflow:hidden; }
     .log-toolbar { padding:18px 20px; display:flex; justify-content:space-between; gap:12px; align-items:center; border-bottom:1px solid var(--line); }
     .log-toolbar strong { font-size:13px; font-weight:600; } .log-toolbar span { color:var(--muted); font:11px monospace; margin-left:12px; }
@@ -114,10 +121,17 @@
   <main>
     <nav class="mode-bar" aria-label="Modos do Rover">
       <button class="mode-button" data-mode="SEGURO_ESPERA" aria-pressed="false" type="button"><span class="number">01</span><span><strong>ESPERA</strong><small>Rover em repouso</small></span></button>
-      <button class="mode-button" data-mode="BUSCA" aria-pressed="false" type="button"><span class="number">02</span><span><strong>BUSCA</strong><small>Operação automática</small></span></button>
-      <button class="mode-button" data-mode="APROXIMACAO" aria-pressed="false" type="button"><span class="number">03</span><span><strong>APROXIMAÇÃO</strong><small>Operação automática</small></span></button>
+      <button class="mode-button" data-mode="BUSCA" aria-pressed="false" type="button"><span class="number">02</span><span><strong>BUSCA</strong><small>Preparar missão</small></span></button>
+      <button class="mode-button" data-mode="APROXIMACAO" aria-pressed="false" type="button"><span class="number">03</span><span><strong>APROXIMAÇÃO</strong><small>Integração futura</small></span></button>
       <button class="mode-button" data-mode="CAPTURA_MANUAL" aria-pressed="false" type="button"><span class="number">04</span><span><strong>MANUAL</strong><small>Controle do operador</small></span></button>
     </nav>
+    <div class="mission-bar" aria-label="Busca e identificação">
+      <label>Peça da próxima busca<select id="desiredArtifact"><option value="">Qualquer peça</option><option value="hiperboloide">Hiperboloide</option><option value="argola_pequena">Argola pequena</option><option value="argola_grande">Argola grande</option><option value="cilindro">Cilindro</option><option value="exotico">Exótico</option><option value="dados">Dados</option></select></label>
+      <div class="mission-tags"><small id="targetTag">AprilTag alvo: —</small><small id="visitedTags">Visitadas: —</small></div>
+      <button class="quiet-button" id="clearVisits" type="button" disabled>Limpar visitadas</button>
+      <button class="primary" id="publishArtifact" type="button" disabled>Publicar artefato</button>
+      <small id="publicationStatus" role="status">Identifique a peça na fase manual</small>
+    </div>
     <section class="workspace" aria-label="Vídeo e controle">
       <div class="camera">
         <div class="camera-stage">
@@ -135,7 +149,7 @@
           <button class="quiet-button camera-settings" id="cameraSettingsButton" title="Configurar câmera" aria-label="Configurar câmera" type="button">⚙</button>
         </div>
         <div class="vision-controls" id="visionControls">
-          <button class="vision-toggle" id="visionToggle" type="button" role="switch" aria-checked="true" aria-describedby="visionReason" disabled>Detecção de peças</button>
+          <button class="vision-toggle" id="visionToggle" type="button" role="switch" aria-checked="false" aria-describedby="visionReason" disabled>Identificação de peças</button>
           <p class="vision-reason" id="visionReason" role="status">Conectando à detecção…</p>
         </div>
         <span class="camera-state" id="cameraStatus" role="status">Vídeo não conectado</span>
@@ -155,7 +169,7 @@
           </div>
         </div>
         <div class="summary">
-          <div class="summary-card"><span class="eyebrow">Estado atual</span><strong id="currentState">Aguardando</strong><small id="stateReason">Sem estado confirmado</small></div>
+          <div class="summary-card"><span class="eyebrow">Estado atual</span><strong id="currentState">Aguardando</strong><small id="stateReason" role="status">Nenhum objeto identificado</small></div>
           <div class="summary-card"><span class="eyebrow">Último ACK</span><strong id="lastAck">—</strong><small id="ackReason">Nenhum comando confirmado</small></div>
         </div>
       </div>
@@ -166,7 +180,7 @@
     </section>
     <div class="footer"><span id="connectionAge">Aguardando comunicação</span><span id="executionLabel">Fonte de dados não confirmada</span></div>
   </main>
-  <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Quando o controle é liberado?</strong> Ao receber a confirmação de conclusão da aproximação, o operador pode coletar a peça com o braço e depois pilotar até a área segura. Durante BUSCA e APROXIMAÇÃO, todos os botões do direcional e os atalhos ficam bloqueados e apagados.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> vira à esquerda; <kbd>D</kbd> / <kbd>→</kbd> vira à direita.</p><p><strong>Controlar braço:</strong> use o alternador no canto superior direito. <kbd>W</kbd> / <kbd>↑</kbd> solicita subir; <kbd>S</kbd> / <kbd>↓</kbd> solicita descer; <kbd>A</kbd> / <kbd>←</kbd> e <kbd>D</kbd> / <kbd>→</kbd> solicitam deslocamento lateral do braço. Os comandos são identificados como manipulador e não acionam as rodas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação dos motores depende da habilitação explícita da tração USB e do firmware compatível no Mega; o padrão continua em simulação. O braço ainda depende de integração e calibração física, incluindo captura e soltura.</p></div></section></div>
+  <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Como entrar no manual?</strong> Clique em MANUAL para solicitar parada e autorização ao Rover. A busca física e a aproximação serão integradas posteriormente; seus estados não movimentam o Rover nesta entrega. Durante BUSCA e APROXIMAÇÃO, o direcional permanece bloqueado.</p><p><strong>Identificação e publicação:</strong> escolha a peça da próxima busca no dropdown. Em cada entrada no manual, a identificação começa desligada; ligue-a no canto inferior esquerdo do vídeo. A peça confirmada aparece em verde como Desejada ou em vermelho como Indesejável. Publique pelo botão; se sair do manual com uma identificação confirmada ainda não publicada, a estação solicita o envio automaticamente.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> vira à esquerda; <kbd>D</kbd> / <kbd>→</kbd> vira à direita.</p><p><strong>Controlar braço:</strong> use o alternador no canto superior direito. <kbd>W</kbd> / <kbd>↑</kbd> solicita subir; <kbd>S</kbd> / <kbd>↓</kbd> solicita descer; <kbd>A</kbd> / <kbd>←</kbd> e <kbd>D</kbd> / <kbd>→</kbd> solicitam deslocamento lateral do braço. Os comandos são identificados como manipulador e não acionam as rodas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação dos motores depende da habilitação explícita da tração USB e do firmware compatível no Mega; o padrão continua em simulação. O braço ainda depende de integração e calibração física, incluindo captura e soltura.</p></div></section></div>
   <div class="modal-backdrop" id="detailsModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="detailsTitle" tabindex="-1"><div class="modal-header"><h2 id="detailsTitle">Detalhes do evento</h2><button class="quiet-button" data-close type="button" aria-label="Fechar detalhes">Fechar ✕</button></div><pre id="eventDetails"></pre></section></div>
   <div class="modal-backdrop" id="telemetryModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="telemetryTitle" tabindex="-1"><div class="modal-header"><h2 id="telemetryTitle">Bateria e temperatura</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="metric-grid"><div class="metric-card"><span class="eyebrow">Bateria</span><div class="metric-value" id="batteryValue">— %</div><canvas id="batteryChart" width="560" height="180" aria-label="Histórico da bateria"></canvas><small id="batterySummary">Sem amostras</small></div><div class="metric-card"><span class="eyebrow">Temperatura</span><div class="metric-value" id="temperatureValue">— °C</div><canvas id="temperatureChart" width="560" height="180" aria-label="Histórico da temperatura"></canvas><small id="temperatureSummary">Sem amostras</small></div></div><p class="source-note" id="telemetrySource">Telemetria MQTT · aguardando dados</p></section></div>
   <div class="modal-backdrop" id="cameraModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="cameraTitle" tabindex="-1"><div class="modal-header"><h2 id="cameraTitle">Configurar câmera</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><form id="cameraForm"><label class="field">Transmissão<select id="cameraProtocol"><option value="mjpeg">MJPEG HTTP</option><option value="webrtc">WebRTC (WHEP)</option><option value="iframe">Player WebRTC</option></select></label><label class="field">Endereço do vídeo<input id="cameraUrl" type="url" placeholder="http://192.168.1.50:8080/?action=stream" required></label><button class="primary" type="submit">Conectar câmera</button><button class="quiet-button" id="disconnectCamera" type="button">Desconectar</button></form></section></div>
@@ -219,7 +233,7 @@
       const allowed=manualAllowed();$('controlPad').dataset.locked=String(!allowed);$('controlPad').setAttribute('aria-label',allowed?'Controle manual habilitado':'Controle manual bloqueado');
       document.querySelectorAll('[data-action]').forEach(b=>{b.disabled=!allowed;const arm=state.target==='manipulator';const label=({AVANCAR:arm?'Subir braço':'Avançar Rover',RECUAR:arm?'Descer braço':'Recuar Rover',ESQUERDA:arm?'Braço à esquerda':'Rover à esquerda',DIREITA:arm?'Braço à direita':'Rover à direita',PARAR:'Parar '+(arm?'braço':'Rover')})[b.dataset.action];b.setAttribute('aria-label',label);b.title=label;});
       $('controlTargetButton').disabled=!allowed||controlBusy;$('controlTargetButton').textContent=(state.target==='manipulator'?'Controlar braço':'Pilotar Rover')+' ⇄';
-      document.querySelectorAll('[data-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.mode===state.mode||(b.dataset.mode==='CAPTURA_MANUAL'&&state.mode==='AGUARDANDO_PEGA')));b.disabled=b.dataset.mode==='CAPTURA_MANUAL'?!manualAllowed():(b.dataset.mode!=='SEGURO_ESPERA'&&!connected());});
+      document.querySelectorAll('[data-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.mode===state.mode||(b.dataset.mode==='CAPTURA_MANUAL'&&state.mode==='AGUARDANDO_PEGA')));b.disabled=b.dataset.mode==='APROXIMACAO'||(b.dataset.mode==='CAPTURA_MANUAL'?(!connected()||controlBusy||state.authorizing):(b.dataset.mode!=='SEGURO_ESPERA'&&!connected()));});
       updateVision();
     }
     function uuid(){if(window.crypto&&window.crypto.randomUUID)return window.crypto.randomUUID();return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const a=new Uint8Array(1);window.crypto.getRandomValues(a);const r=a[0]&15;return(c==='x'?r:(r&3)|8).toString(16);});}
@@ -243,17 +257,28 @@
     function reportError(error){localEvent(error.message,'error');}
     async function selectMode(mode){
       releaseHeld(false);
-      if(mode==='SEGURO_ESPERA'){stop(false);return;}
-      if(mode==='CAPTURA_MANUAL'&&!manualAllowed())return;
+      if(mode==='SEGURO_ESPERA'){try{await command({kind:'mode',mode});}catch(error){reportError(error);}return;}
+      if(mode==='APROXIMACAO'||mode===state.mode)return;
+      if(mode==='CAPTURA_MANUAL'&&!manualAllowed()){if(connected())await stop(true);return;}
       if(controlBusy||!connected())return;
       controlBusy=true;++controlGeneration;updateControls();
-      try {await command({kind:'mode',mode,operator_override:mode==='CAPTURA_MANUAL'&&state.mode==='SEGURO_ESPERA'});}
+      try {
+        if(mode==='BUSCA')await visionRequest({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'select',artifact:$('desiredArtifact').value||null})});
+        await command({kind:'mode',mode,operator_override:mode==='CAPTURA_MANUAL'&&state.mode==='SEGURO_ESPERA'});
+      }
       catch(error){reportError(error);}finally{controlBusy=false;updateControls();}
     }
     async function stop(takeControl=false){
       releaseHeld(false);
       const generation=++controlGeneration;state.authorizing=true;updateControls();
-      try{await command({kind:'manual',action:'PARAR',target:state.target,take_control:takeControl});if(takeControl&&generation===controlGeneration&&connected()&&state.manualEnabled){await command({kind:'mode',mode:'CAPTURA_MANUAL',operator_override:true});}}
+      try{
+        await command({kind:'manual',action:'PARAR',target:state.target,take_control:takeControl});
+        if(takeControl){
+          const deadline=performance.now()+2500;
+          while(generation===controlGeneration&&connected()&&!state.manualEnabled&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,30));
+          if(generation===controlGeneration&&connected()&&state.manualEnabled&&state.mode!=='CAPTURA_MANUAL')await command({kind:'mode',mode:'CAPTURA_MANUAL',operator_override:state.mode==='SEGURO_ESPERA'});
+        }
+      }
       catch(error){reportError(error);}finally{if(generation===controlGeneration)state.authorizing=false;updateControls();}
     }
     async function move(action){
@@ -282,7 +307,7 @@
         addEvent(packet,'status',state.online?'Rover conectado':'Rover desconectado',state.online?'info':'warn');
       }else if(packet.type==='state'){
         if(timestamp>=state.latestStateTime){if(state.mode!==d.state||state.manualEnabled!==(d.manual_enabled===true))invalidateVision();state.latestStateTime=timestamp;state.manualEnabled=d.manual_enabled===true;state.mode=d.state;if(d.state==='AGUARDANDO_PEGA')state.target='manipulator';
-          $('currentState').textContent=labels[d.state]||d.state;$('stateReason').textContent=d.reason||(d.hardware_actuation===false?'Validação sem atuação física':'Estado recebido');}
+          $('currentState').textContent=labels[d.state]||d.state;$('currentState').title=d.reason||(d.hardware_actuation===false?'Validação sem atuação física':'Estado recebido');}
         addEvent(packet,'state',(labels[d.previous_state]||d.previous_state||'Início')+' → '+(labels[d.state]||d.state));
       }else if(packet.type==='ack'){
         $('lastAck').textContent=d.accepted?(d.execution==='mega_accepted'?'Mega aceitou':'Aceito'):'Rejeitado';$('lastAck').style.color=d.accepted?'var(--green)':'var(--red)';const targetLabel=d.control_target==='manipulator'?'Braço':'Rover';$('ackReason').textContent=targetLabel+' · '+d.reason+(d.duplicate?' · duplicata':'');
@@ -299,31 +324,78 @@
     async function snapshot(){try{const response=await fetch('/api/rover/snapshot');if(!response.ok)return;const snap=await response.json();state.history=(snap.history||[]).slice(-120);for(const p of [snap.status,snap.state,snap.telemetry,snap.last_ack,...(snap.events||snap.alarms||[]),...(snap.logs||[])])if(p)handle(p,true);}catch(error){localEvent('Não foi possível carregar o histórico.','warn');}}
     function connect(){const protocol=location.protocol==='https:'?'wss:':'ws:';socket=new WebSocket(protocol+'//'+location.host+'/ws/rover');socket.onopen=()=>{state.ws=true;$('wsStatus').textContent='WS: conectado';$('wsStatus').className='status online';snapshot();updateControls();};socket.onmessage=e=>{try{handle(JSON.parse(e.data));}catch(error){console.error(error);}};socket.onclose=()=>{state.ws=false;state.manualEnabled=false;$('wsStatus').textContent='WS: reconectando';$('wsStatus').className='status offline';clearPending('Conexão com a estação interrompida.');updateControls();setTimeout(connect,1500);};socket.onerror=()=>socket.close();}
     function invalidateVision(){vision.revision++;if(vision.data)vision.data.result=null;drawVision();}
-    function visionAllowed(){return connected()&&!state.manualEnabled&&['BUSCA','APROXIMACAO'].includes(state.mode);}
+    function visionAllowed(){return connected()&&state.manualEnabled&&['CAPTURA_MANUAL','AGUARDANDO_PEGA','SEGURO_ESPERA'].includes(state.mode);}
     function visionCameraMatches(){
       if(state.view!=='rover'||!vision.data)return false;
       const config=cameraConfig();
       return !config.disabled&&['whep','webrtc'].includes(config.protocol)&&config.url===vision.data.camera_url;
     }
+    function objectName(label){
+      return ({argola_grande:'Argola grande',argola_pequena:'Argola pequena',cilindro:'Cilindro',cilindro_com_base:'Cilindro com base',
+        hiperboloide:'Hiperboloide',paraboloide_hiperbolico:'Paraboloide hiperbólico',helice:'Hélice',dado_hexagonal:'Dado hexagonal',exotico:'Exótico',dados:'Dados'})[label]||String(label).replaceAll('_',' ');
+    }
+    function publicationLabel(delivery){
+      return ({draft:'Pronto para publicar',unmapped:'Classe sem tradução',waiting_server:'Publicação aguardando servidor',pending:'Aguardando confirmação',sent:'Recebido pelo broker do professor',local_only:'Registrado localmente',failed:'Falha na publicação',unconfirmed:'Envio sem confirmação',cancelled_round:'Cancelado: rodada encerrada'})[delivery]||'Identifique a peça na fase manual';
+    }
+    function updateDetectedObject(){
+      const node=$('stateReason'),data=vision.data;
+      const fresh=data&&performance.now()-vision.receivedAt<2500&&data.source===state.source&&connected();
+      const detection=fresh?data.detection:null;
+      if(detection){
+        node.textContent=objectName(detection.artifact||detection.label)+' · '+Math.round(detection.conf*100)+'% '+(detection.desired?'(Desejada)':'(Indesejável)');
+        node.title=objectName(detection.label)+' → '+objectName(detection.artifact||detection.label)+' · '+publicationLabel(detection.delivery);
+      }else{
+        node.textContent=visionAllowed()?(data?.enabled?'Identificando a peça…':'Identificação desligada'):'Aguardando identificação manual';
+        node.title='A identificação começa desligada em cada fase manual';
+      }
+      node.classList.toggle('object-identified',Boolean(detection&&detection.desired));
+      node.classList.toggle('object-unwanted',Boolean(detection&&!detection.desired));
+    }
+    function updateMissionControls(){
+      const data=vision.data,detection=data?.detection,fresh=data&&performance.now()-vision.receivedAt<2500;
+      const automatic=['BUSCA','APROXIMACAO'].includes(state.mode);
+      $('desiredArtifact').disabled=automatic||vision.pending||!fresh;
+      if(data&&document.activeElement!==$('desiredArtifact'))$('desiredArtifact').value=data.desired_artifact||'';
+      $('targetTag').textContent='AprilTag alvo: '+(data?.target_tag??'—');
+      $('visitedTags').textContent='Visitadas: '+(data?.visited_tags?.length?data.visited_tags.join(', '):'—');
+      $('clearVisits').disabled=!fresh||!connected()||state.mode!=='SEGURO_ESPERA'||vision.pending;
+      $('publishArtifact').disabled=!fresh||!visionAllowed()||!detection?.artifact||detection.requested||vision.pending;
+      $('publishArtifact').textContent=data?.competition_enabled?'Publicar artefato':'Registrar identificação (local)';
+      const queued=(data?.publications||[]).filter(p=>['waiting_server','pending'].includes(p.delivery)).length;
+      $('publicationStatus').textContent=detection?publicationLabel(detection.delivery):queued?queued+' publicação(ões) aguardando envio':
+        automatic?'Aproximação futura · entre em MANUAL para identificar':'Identifique a peça na fase manual';
+    }
+    async function missionAction(body){
+      if(vision.pending)return;
+      vision.pending=true;invalidateVision();updateVision();
+      try{vision.data=await visionRequest({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});vision.receivedAt=performance.now();vision.error=null;}
+      catch(error){reportError(error);}
+      finally{vision.pending=false;updateVision();}
+    }
+    $('desiredArtifact').addEventListener('change',()=>missionAction({action:'select',artifact:$('desiredArtifact').value||null}));
+    $('publishArtifact').addEventListener('click',()=>missionAction({action:'publish'}));
+    $('clearVisits').addEventListener('click',()=>missionAction({action:'clear_visits'}));
     function updateVision(){
       $('visionControls').hidden=state.view!=='rover';
       const data=vision.data,fresh=data&&performance.now()-vision.receivedAt<2500;
       const button=$('visionToggle');
-      button.setAttribute('aria-checked',String(data?.enabled!==false));
+      button.setAttribute('aria-checked',String(Boolean(data?.enabled)));
       button.disabled=vision.pending||!fresh||!visionAllowed();
       button.title=data?.enabled?'Desligar inferência e caixas na câmera do Rover':'Ligar inferência e caixas na câmera do Rover';
       let reason=vision.error||data?.reason||'Conectando à detecção…';
       if(vision.pending)reason='Atualizando detecção…';
-      else if(data&&!visionAllowed())reason='Pausada · disponível em busca e aproximação';
+      else if(data&&!visionAllowed())reason='Identificação disponível na fase manual';
       else if(data&&!visionCameraMatches()&&state.view==='rover')reason='Selecione o vídeo WebRTC local do Rover';
       else if(data&&!fresh)reason='Detecção sem atualização';
       $('visionReason').textContent=reason;
+      updateDetectedObject();
+      updateMissionControls();
       drawVision();
     }
     function drawVision(){
       const canvas=$('visionOverlay'),video=$('cameraVideo'),data=vision.data,result=data?.result;
       const age=result?result.age_ms+performance.now()-vision.receivedAt:Infinity;
-      const visible=visionAllowed()&&visionCameraMatches()&&!vision.pending&&data?.active&&data?.mode===state.mode&&data?.source===state.source&&
+      const visible=visionAllowed()&&data?.active&&connected()&&visionCameraMatches()&&!vision.pending&&data?.mode===state.mode&&data?.source===state.source&&
         result&&age<1500&&!video.hidden&&video.readyState>=2&&state.pc?.connectionState==='connected'&&video.videoWidth>0;
       canvas.hidden=!visible;
       if(!visible)return;
@@ -350,8 +422,8 @@
       const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),1500);
       try{
         const response=await fetch('/api/rover/vision',{...options,cache:'no-store',signal:abort.signal});
-        if(!response.ok)throw Error('Detecção indisponível na estação');
         const data=await response.json();
+        if(!response.ok)throw Error(data.error||'Visão indisponível na estação');
         if(typeof data.enabled!=='boolean')throw Error('Resposta de detecção inválida');
         return data;
       }finally{clearTimeout(timeout);}

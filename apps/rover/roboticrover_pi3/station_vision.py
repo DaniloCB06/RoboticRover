@@ -13,30 +13,31 @@ from pathlib import Path
 import signal
 import threading
 import time
+import uuid
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, build_opener
 
 import paho.mqtt.client as mqtt
 
-from .competition import load_competition_env
+from .competition import ARTIFACT_LABELS, ARTIFACTS, Arena, load_competition_env
 from .competition_video import NoRedirect
-from .protocol import MODES, parse_time
+from .protocol import envelope, parse_time
+from .station_mission import StationMission
 
 LOG = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
-ACTIVE_MODES = {"BUSCA", "APROXIMACAO"}
 MAX_FRAME_AGE = 1.5
 MAX_ROVER_AGE = 7.0
 
 
-class StationVision:
-    def __init__(self, camera_url, model_path, confidence, device):
+class StationVision(StationMission):
+    def __init__(self, camera_url, model_path, confidence, device, *, arena=None, labels=None):
         self.camera_url = camera_url
         self.model_path = model_path
         self.confidence = confidence
         self.device = device
         self.lock = threading.RLock()
-        self.enabled = True
+        self.enabled = False
         self.mode = None
         self.manual_enabled = False
         self.online = False
@@ -51,20 +52,49 @@ class StationVision:
         self.model_error = None
         self.video_error = None
         self.loading = False
+        self.labels = dict(ARTIFACT_LABELS if labels is None else labels)
+        self.search_id = uuid.uuid4().hex
+        self.candidate = []
+        self.detection = None
+        self.round_id = None
+        self.arena = arena
+        self.remote = arena.client("vision-live") if arena else None
+        self.server_connected = False
+        if self.remote is not None:
+            self.remote.on_connect = self.on_server_connect
+            self.remote.on_disconnect = self.on_server_disconnect
+            self.remote.on_message = self.on_server_message
+            self.remote.on_publish = self.on_detection_published
         self.mqtt = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                                 client_id="station-live-vision", protocol=mqtt.MQTTv5)
         self.mqtt.on_connect = self.on_connect
         self.mqtt.on_disconnect = self.on_disconnect
         self.mqtt.on_message = self.on_message
+        self._init_mission()
 
     def invalidate(self):
         self.generation += 1
         self.result = None
         self.latest = None
+        self.candidate = []
 
-    def eligible(self):
-        return (self.enabled and self.online and self.mode in ACTIVE_MODES
-                and not self.manual_enabled and time.monotonic() - self.last_rover < MAX_ROVER_AGE)
+    def on_server_connect(self, client, userdata, flags, reason, properties):
+        with self.lock:
+            self.server_connected = not reason.is_failure
+            self.server_state_received = False
+        if not reason.is_failure:
+            client.subscribe("arena/state", qos=1)
+        else:
+            LOG.warning("Servidor recusou a conexão para detecções: %s", reason)
+
+    def on_server_disconnect(self, client, userdata, flags, reason, properties):
+        with self.lock:
+            self.server_connected = False
+
+    def log_detection(self, text, level="INFO"):
+        LOG.log(getattr(logging, level), text)
+        self.mqtt.publish("rover/log", envelope("log", {"level": level, "message": text},
+                                              simulated=False, source="station-vision"), qos=1, retain=False)
 
     def on_connect(self, client, userdata, flags, reason, properties):
         if not reason.is_failure:
@@ -73,6 +103,8 @@ class StationVision:
 
     def on_disconnect(self, client, userdata, flags, reason, properties):
         with self.lock:
+            if self.manual_phase():
+                self.finish_manual()
             self.online = False
             self.mode = None
             self.state_timestamp = None
@@ -92,29 +124,8 @@ class StationVision:
             age = (datetime.now(timezone.utc) - stamp).total_seconds()
             if not -5 <= age <= MAX_ROVER_AGE:
                 return
-            data = packet["data"]
             with self.lock:
-                if expected == "status":
-                    if self.source != packet["source"]:
-                        self.source = packet["source"]
-                        self.mode = None
-                        self.state_timestamp = None
-                        self.invalidate()
-                    self.online = data.get("online") is True
-                    self.last_rover = time.monotonic() if self.online and not msg.retain else 0.0
-                    if not self.online:
-                        self.mode = None
-                        self.state_timestamp = None
-                        self.invalidate()
-                elif (not msg.retain and packet["source"] == self.source
-                      and data.get("state") in MODES
-                      and (self.state_timestamp is None or stamp >= self.state_timestamp)):
-                    mode, manual = data["state"], data.get("manual_enabled") is True
-                    if (mode, manual) != (self.mode, self.manual_enabled):
-                        self.invalidate()
-                    self.mode, self.manual_enabled = mode, manual
-                    self.state_timestamp = stamp
-                    self.last_rover = time.monotonic()
+                self.apply_rover_packet(packet, msg.retain)
         except (ValueError, TypeError, RecursionError):
             LOG.warning("Envelope de visão inválido ignorado")
 
@@ -132,7 +143,7 @@ class StationVision:
             elif not self.online or now - self.last_rover >= MAX_ROVER_AGE:
                 reason = "Aguardando conexão com o Rover"
             elif not eligible:
-                reason = "Pausada · disponível em busca e aproximação"
+                reason = "Pausada · disponível na fase manual"
             elif self.model_error:
                 reason = self.model_error
             elif self.loading:
@@ -147,16 +158,11 @@ class StationVision:
                     "active": eligible and video_online and self.model is not None and not self.model_error,
                     "mode": self.mode, "source": self.source, "reason": reason, "camera_url": self.camera_url,
                     "video_error": self.video_error, "model_ready": self.model is not None,
+                    "competition_enabled": self.remote is not None, "server_connected": self.server_connected,
+                    **self.mission_status(),
                     "generation": self.generation,
                     "result": ({key: value for key, value in result.items() if key != "received_at"}
                                | {"age_ms": round((now - result["received_at"]) * 1000)}) if result else None}
-
-    def set_enabled(self, enabled):
-        with self.lock:
-            if enabled != self.enabled:
-                self.enabled = enabled
-                self.invalidate()
-        return self.status()
 
     def predict(self, frame):
         if self.model is None:
@@ -168,21 +174,27 @@ class StationVision:
                                         device=self.device, verbose=False)[0]
         boxes = []
         for box in prediction.boxes:
-            boxes.append({"xyxy": [max(0.0, min(1.0, float(value))) for value in box.xyxyn[0].tolist()],
-                          "class": str(prediction.names[int(box.cls.item())]),
-                          "confidence": float(box.conf.item())})
+            coordinates = [float(value) for value in box.xyxyn[0].tolist()]
+            confidence = float(box.conf.item())
+            if not all(math.isfinite(value) for value in [*coordinates, confidence]) or not 0 <= confidence <= 1:
+                continue
+            label = str(prediction.names[int(box.cls.item())])
+            boxes.append({"xyxy": [max(0.0, min(1.0, value)) for value in coordinates],
+                          "class": label, "artifact": self.labels.get(label), "confidence": confidence})
         return boxes
 
     async def infer(self, stopped):
         processed = None
         retry_at = 0.0
         while not stopped.is_set():
+            self.send_detection()
             with self.lock:
                 frame = self.latest
                 eligible = self.eligible()
                 generation = self.generation
                 if not eligible:
                     self.result = None
+                    self.candidate = []
                 ready = (eligible and frame and (generation, frame[0]) != processed
                          and time.monotonic() - frame[1] < MAX_FRAME_AGE
                          and time.monotonic() >= retry_at)
@@ -202,9 +214,11 @@ class StationVision:
                                        "width": frame[2].width, "height": frame[2].height,
                                        "inference_ms": round((time.monotonic() - started) * 1000),
                                        "boxes": boxes}
+                        self.confirm_detection(boxes, frame[1])
             except Exception as exc:
                 LOG.exception("Inferência indisponível")
                 with self.lock:
+                    self.candidate = []
                     if "numpy is not available" in str(exc).lower():
                         self.model_error = "NumPy incompatível com o PyTorch · reinstale as dependências de visão e reinicie"
                     elif isinstance(exc, ImportError):
@@ -333,12 +347,27 @@ def handler_for(vision):
                 if not 0 < length <= 256:
                     raise ValueError("invalid length")
                 body = json.loads(self.rfile.read(length))
-                if not isinstance(body, dict) or type(body.get("enabled")) is not bool:
-                    raise ValueError("enabled must be boolean")
+                if not isinstance(body, dict):
+                    raise ValueError("invalid body")
             except (ValueError, TypeError, RecursionError):
                 self.respond(400, {"error": "INVALID_VISION_REQUEST"})
                 return
-            self.respond(200, vision.set_enabled(body["enabled"]))
+            try:
+                action = body.get("action", "inference")
+                if action == "publish":
+                    result = vision.request_publication()
+                elif action == "select":
+                    result = vision.configure_desired(body.get("artifact"))
+                elif action == "clear_visits":
+                    result = vision.clear_visits()
+                elif action == "inference" and type(body.get("enabled")) is bool:
+                    result = vision.set_enabled(body["enabled"])
+                else:
+                    raise ValueError("Operação de visão inválida")
+            except (ValueError, OSError) as exc:
+                self.respond(409, {"error": str(exc)})
+                return
+            self.respond(200, result)
 
         def log_message(self, *_):
             pass
@@ -357,6 +386,9 @@ async def run(vision, port):
     vision.mqtt.connect_async(os.getenv("MQTT_HOST", "127.0.0.1"),
                               int(os.getenv("MQTT_PORT", "1883")), keepalive=5)
     vision.mqtt.loop_start()
+    if vision.remote is not None:
+        vision.remote.connect_async(vision.arena.host, vision.arena.port, keepalive=5)
+        vision.remote.loop_start()
     tasks = [asyncio.create_task(vision.receive(stopped)), asyncio.create_task(vision.infer(stopped))]
     stop_task = asyncio.create_task(stopped.wait())
     try:
@@ -366,7 +398,12 @@ async def run(vision, port):
                 await task
     finally:
         stopped.set()
+        if vision.manual_phase():
+            vision.finish_manual()
         await asyncio.gather(stop_task, *tasks, return_exceptions=True)
+        if vision.remote is not None:
+            vision.remote.disconnect()
+            vision.remote.loop_stop()
         vision.mqtt.disconnect()
         vision.mqtt.loop_stop()
         await asyncio.to_thread(server.shutdown)
@@ -381,6 +418,9 @@ def main():
     parser.add_argument("--model", type=Path, default=Path(os.getenv("STATION_VISION_MODEL") or ROOT / "vision/weights_model.pt"))
     parser.add_argument("--confidence", type=float, default=float(os.getenv("STATION_VISION_CONFIDENCE", "0.6")))
     parser.add_argument("--device", default=os.getenv("STATION_VISION_DEVICE", "cpu"))
+    parser.add_argument("--competition-detections", action="store_true", help="Enviar identificações confirmadas ao professor")
+    parser.add_argument("--labels", type=Path, default=os.getenv("STATION_VISION_LABELS") or None,
+                        help="JSON de associações entre classes do modelo e classes do contrato")
     args = parser.parse_args()
     if not args.whep or urlsplit(args.whep).scheme not in {"http", "https"}:
         parser.error("Informe --whep com a URL do vídeo local da estação")
@@ -388,7 +428,16 @@ def main():
         parser.error("Porta ou confiança inválida")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("aioice").setLevel(logging.WARNING)
-    vision = StationVision(args.whep, args.model, args.confidence, args.device)
+    try:
+        overrides = json.loads(args.labels.read_text(encoding="utf-8")) if args.labels else {}
+        if (not isinstance(overrides, dict) or any(not isinstance(key, str) or not isinstance(value, str)
+                or value not in ARTIFACTS for key, value in overrides.items())):
+            raise ValueError("O arquivo de classes deve mapear apenas para nomes do contrato")
+        arena = Arena.from_env() if args.competition_detections else None
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    vision = StationVision(args.whep, args.model, args.confidence, args.device,
+                           arena=arena, labels=ARTIFACT_LABELS | overrides)
     asyncio.run(run(vision, args.port))
 
 

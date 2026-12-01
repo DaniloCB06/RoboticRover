@@ -15,10 +15,10 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 
 from roboticrover_pi3.camera import MAX_JPEG_BYTES
-from roboticrover_pi3.competition import ARTIFACTS, IDENTIFICATION_TOPIC, Arena, epoch_ms, load_competition_env, number
+from roboticrover_pi3.competition import ARTIFACT_LABELS, ARTIFACTS, IDENTIFICATION_TOPIC, Arena, epoch_ms, load_competition_env, number
 from roboticrover_pi3.competition_rover import tag_id
 
-LABELS = {label: label for label in ARTIFACTS} | {"cilindro_com_base": "cilindro"}
+LABELS = ARTIFACT_LABELS
 
 
 def confirm(snapshot, predict, labels, threshold):

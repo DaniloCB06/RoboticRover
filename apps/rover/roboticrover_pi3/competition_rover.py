@@ -58,6 +58,7 @@ class CompetitionRover(RoverMqtt):
     def _subscribe(self, client, options):
         client.subscribe(self.arena.topic("cmd/#"), options=options)
         client.subscribe(self.arena.topic(IDENTIFICATION_TOPIC), options=options)
+        client.subscribe(self.arena.topic("detection"), options=options)
 
     def _arena_publish(self, kind, data, *, ts=None):
         if kind not in TEAM_TOPICS or not self._connected.is_set():
@@ -125,6 +126,19 @@ class CompetitionRover(RoverMqtt):
 
     def _on_message(self, client, userdata, msg):
         if msg.retain:
+            return
+        if msg.topic == self.arena.topic("detection"):
+            try:
+                data = message(msg.payload)
+                fresh_ts(data, epoch_ms(), 10000)
+                with self._lock:
+                    if (self.controller.manual_authorized and data.get("tag") == self.target_tag
+                            and data.get("artifact") in ARTIFACTS):
+                        number(data.get("conf"), 0, 1)
+                        self.identified = True
+                        self._report_state()
+            except ValueError:
+                pass
             return
         if msg.topic == self.arena.topic(IDENTIFICATION_TOPIC):
             try:

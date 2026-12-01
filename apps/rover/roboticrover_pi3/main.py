@@ -20,11 +20,12 @@ from .controller import SimulatedController
 from .protocol import MAX_PAYLOAD_BYTES, envelope, read_packet
 from .protocol import parse_time
 from .motors import MotorError, configured_motors
+from .rover_navigation import RoverNavigation
 
 LOG = logging.getLogger("roboticrover.pi3")
 
 
-class RoverMqtt:
+class RoverMqtt(RoverNavigation):
     def __init__(self, config: Config, *, motors=None):
         self.config = config
         self.controller = SimulatedController()
@@ -33,6 +34,7 @@ class RoverMqtt:
         self._connected = threading.Event()
         self._stop = threading.Event()
         self._started = time.monotonic()
+        self._init_navigation()
         self._client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
             client_id=config.client_id,
@@ -53,7 +55,7 @@ class RoverMqtt:
         return topic
 
     def _subscribe(self, client, options):
-        for topic in ("station/heartbeat", "rover/cmd/modo", "rover/cmd/manual"):
+        for topic in ("station/heartbeat", "rover/cmd/modo", "rover/cmd/manual", "rover/cmd/navigation"):
             client.subscribe(topic, options=options)
 
     def _tick(self, current):
@@ -96,6 +98,7 @@ class RoverMqtt:
             "mode": "serial_manual_bench" if self.motors else "pi3_mqtt_smoke_test_no_hardware",
             "motor_backend": "serial" if self.motors else "simulation",
             "uptime_seconds": int(time.monotonic() - self._started),
+            **self._navigation_fields(),
         }, simulated=False)
 
     def _publish(self, topic: str, event_type: str, data: dict, *, simulated: bool, retain: bool = False) -> None:
@@ -106,6 +109,7 @@ class RoverMqtt:
                         control_target=self.controller.control_target)
             data["hardware_actuation"] = self.motors is not None and not self.motors.fault
             data["motor_backend"] = "serial" if self.motors else "simulation"
+            data.update(self._navigation_fields())
         elif event_type == "ack":
             data = dict(data, control_target=self.controller.control_target)
         if event_type in ("state", "ack"):
@@ -160,6 +164,9 @@ class RoverMqtt:
             if retained:
                 LOG.warning("Mensagem de controle retained rejeitada: %s", topic)
                 return
+            if packet.event_type == "navigation_command":
+                self._handle_navigation(packet)
+                return
             if self.motors is not None and packet.source != os.getenv("STATION_SOURCE", "station-nodered"):
                 LOG.warning("Origem não autorizada para atuação: %s", packet.source)
                 return
@@ -172,6 +179,12 @@ class RoverMqtt:
                         "state": self.controller.state,
                         "hardware_actuation": False,
                     }, simulated=True)
+                return
+            if (self.motors is not None and packet.event_type == "mode_command"
+                    and packet.data["mode"] == "AGUARDANDO_PEGA"):
+                self._publish("rover/cmd/ack", "ack", {"command_id": packet.data["command_id"],
+                    "accepted": False, "reason": "arrival_requires_navigation_confirmation",
+                    "state": self.controller.state, "execution": "not_dispatched"}, simulated=False)
                 return
             decision = self.controller.command(packet)
             if decision.accepted and self.motors is not None:
@@ -186,6 +199,7 @@ class RoverMqtt:
                 "execution": decision.execution,
             }, simulated=self.motors is None)
             if decision.accepted:
+                self._prepare_navigation(packet)
                 self._on_accepted(packet)
                 self._publish("rover/estado", "state", {
                     "state": decision.state,

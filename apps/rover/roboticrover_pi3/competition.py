@@ -13,8 +13,16 @@ import paho.mqtt.client as mqtt
 from dotenv import find_dotenv, load_dotenv
 
 TEAM_TOPICS = frozenset({"status", "state", "mode", "battery", "detection", "mission"})
-ARTIFACTS = frozenset({"hiperboloide", "argola_pequena", "argola_grande", "cilindro", "exotico"})
-COMMANDS = {"station/heartbeat": "heartbeat", "rover/cmd/modo": "modo", "rover/cmd/manual": "manual"}
+# "dados" anticipates the professor's next contract revision, as requested by the team.
+ARTIFACTS = frozenset({"hiperboloide", "argola_pequena", "argola_grande", "cilindro", "exotico", "dados"})
+ARTIFACT_LABELS = {label: label for label in ARTIFACTS} | {
+    "cilindro_com_base": "cilindro",
+    "paraboloide_hiperbolico": "hiperboloide",
+    "helice": "exotico",
+    "dado_hexagonal": "dados",
+}
+COMMANDS = {"station/heartbeat": "heartbeat", "rover/cmd/modo": "modo", "rover/cmd/manual": "manual",
+            "rover/cmd/navigation": "navigation"}
 OUTPUTS = frozenset({"status", "estado", "telemetria", "alarme", "log", "cmd/ack"})
 IDENTIFICATION_TOPIC = "rr/identification"
 MODES = ("MANUAL", "AUTONOMO")

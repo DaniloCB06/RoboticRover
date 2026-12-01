@@ -91,6 +91,8 @@ No Mac, abra `http://127.0.0.1:1880/dashboard`. O **POV da Pi** usa o túnel SSH
 
 ## Conectar as fontes de telemetria
 
+Ao iniciar com `inicia_comunicacao.py` no modo 2, a identificação fica disponível no manual e começa desligada. O operador publica a peça confirmada pelo botão; sair do manual sem clicar solicita automaticamente a publicação pendente. A estação publica em `rover/<id>/detection`, com QoS 1 e sem retain. O cartão **Estado atual** compara a identificação com a peça desejada e usa verde/vermelho. Consulte [missão e publicação](INICIA_COMUNICACAO.md#missão-identificação-manual-e-publicação). O procedimento abaixo com `vision.competition_detect` é uma alternativa pontual; não o use para reenviar o mesmo alvo já publicado pela dashboard.
+
 Na Pi, escreva dados reais em `.runtime/competition/` com troca atômica (arquivo temporário no mesmo diretório, seguido de rename). Estes arquivos são interfaces com os módulos produtores, e não vêm preenchidos pelo projeto:
 
 - `battery.json`: `{"ts":1790000000000,"v":7.82,"pct":71.0,"i":1.3}`. Exemplo de formato: o produtor deve escrever o **epoch atual em ms** e atualizar a medição ao menos uma vez por segundo. Amostras de 2 s ou mais são ignoradas. Não há fonte confirmada de corrente e porcentagem na Pi; tensão de servo sozinha não completa o tópico.
@@ -111,7 +113,7 @@ Para poupar a CPU da Pi, use o Mac com o túnel do vídeo ativo. O detector cons
 .venv/bin/python -m vision.competition_detect --via-arena --identification rodada12-tag4 --tag 4
 ```
 
-O comando confirma o alvo em três quadros distintos. O modelo atual contém `paraboloide_hiperbolico`, `helice` e `dado_hexagonal`; confirme com o professor quais desses rótulos correspondem a `hiperboloide` ou `exotico` e forneça o mapeamento JSON com `--labels`. Classes sem associação confirmada não são enviadas.
+O comando confirma o alvo em três quadros distintos. As traduções padrão confirmadas pela equipe são `cilindro_com_base` → `cilindro`, `paraboloide_hiperbolico` → `hiperboloide`, `helice` → `exotico` e `dado_hexagonal` → `dados`. `dados` antecipa a próxima versão do contrato do professor; o envio já está implementado, mas sua aceitação depende da atualização do servidor. O argumento `--labels` permite substituir associações por um JSON. Classes desconhecidas não são enviadas.
 
 ## Conferir sem a Pi
 

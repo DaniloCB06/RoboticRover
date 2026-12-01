@@ -2,13 +2,15 @@
 
 Espaço dedicado à captura da webcam, detecção de marcadores AprilTag (`tag36h11`) e cálculo de controle de aproximação do Rover, respeitando a máquina de estados e os contratos versionados em `shared/contracts/`.
 
-## Inferência ao vivo na estação base
+## Identificação e publicação na estação base
 
-`apps/rover/roboticrover_pi3/station_vision.py` executa YOLO na estação base sobre o vídeo WHEP recebido da Pi. É iniciado automaticamente por `inicia_comunicacao.py`, nos modos local e competição. Só infere em `BUSCA` e `APROXIMACAO`, com o Rover conectado e sem autorização manual, usando o quadro mais recente disponível.
+`apps/rover/roboticrover_pi3/station_vision.py` executa YOLO sobre o WHEP da Pi. É iniciado por `inicia_comunicacao.py` nos modos local e competição. A inferência só funciona no manual autorizado e começa desligada em cada nova sessão. O alternador fica no canto inferior esquerdo do vídeo do Rover; a câmera da arena permanece independente.
 
-A dashboard exibe classe, confiança e bounding boxes sobre o vídeo do Rover. O alternador **Detecção de peças**, no canto inferior esquerdo, controla tanto a inferência quanto sua exibição. A câmera da arena permanece independente. O serviço expõe a API somente no loopback da estação, porta 8891; o Node-RED disponibiliza `GET/POST /api/rover/vision` na mesma origem da dashboard.
+O dropdown seleciona a peça desejada para a próxima busca. Três quadros consistentes confirmam o artefato e habilitam a publicação. O cartão **Estado atual** mostra o objeto em verde como **Desejada** ou em vermelho como **Indesejável**. O botão publica a classe identificada; sair do manual sem publicar solicita o envio automaticamente quando houver identificação válida.
 
-Instalação das dependências no Mac, configurações do modelo e roteiro de conferência visual estão em [INICIA_COMUNICACAO.md](../docs/INICIA_COMUNICACAO.md#detecção-de-peças-na-câmera-do-rover). Esse serviço é independente dos scripts de bancada abaixo e não executa navegação ou publica automaticamente detecções oficiais.
+No modo competição, a estação publica `rover/<id>/detection` com QoS 1 e sem retain, preservando solicitações pendentes em disco. No modo local, registra sem enviar ao professor. A busca física e a aproximação não estão implementadas; os eventos de alvo/chegada e a lista persistente de visitadas estão preparados para a futura integração `tag25h9`. Os scripts de bancada abaixo permanecem separados desse fluxo.
+
+Dependências, classes, tópico de chegada e roteiro manual estão em [INICIA_COMUNICACAO.md](../docs/INICIA_COMUNICACAO.md#missão-identificação-manual-e-publicação).
 
 ## Módulo `vision/seguidor_apriltag_pi3.py`
 
