@@ -16,12 +16,34 @@ MODES = frozenset({
 ROVER_ACTIONS = frozenset({"AVANCAR", "RECUAR", "ESQUERDA", "DIREITA",
                            "AVANCAR_ESQUERDA", "AVANCAR_DIREITA", "RECUAR_ESQUERDA", "RECUAR_DIREITA"})
 MANUAL_ACTIONS = ROVER_ACTIONS | {"PARAR", "SUBIR", "DESCER"}
+DEFAULT_SPEED_PCT = 40
+DRIVE_VECTORS = {
+    "AVANCAR": (1, 0), "RECUAR": (-1, 0), "ESQUERDA": (0, 1), "DIREITA": (0, -1),
+    "AVANCAR_ESQUERDA": (.75, .25), "AVANCAR_DIREITA": (.75, -.25),
+    "RECUAR_ESQUERDA": (-.75, -.25), "RECUAR_DIREITA": (-.75, .25),
+}
 TOPICS = {
     "rover/cmd/modo": "mode_command",
     "rover/cmd/manual": "manual_command",
     "rover/cmd/navigation": "navigation_command",
     "station/heartbeat": "heartbeat",
 }
+
+
+def speed_percentages(data):
+    result = {}
+    for key in ("linear_speed_pct", "angular_speed_pct"):
+        value = data.get(key, DEFAULT_SPEED_PCT)
+        if type(value) is not int or not 0 <= value <= 100:
+            raise ValueError(f"{key} deve ser um inteiro de 0 a 100")
+        result[key] = value
+    return result
+
+
+def drive_vector(action, *, linear_speed_pct=DEFAULT_SPEED_PCT, angular_speed_pct=DEFAULT_SPEED_PCT):
+    speeds = speed_percentages({"linear_speed_pct": linear_speed_pct, "angular_speed_pct": angular_speed_pct})
+    linear, angular = DRIVE_VECTORS[action]
+    return linear * speeds["linear_speed_pct"] / 100, angular * speeds["angular_speed_pct"] / 100
 
 
 def now_iso() -> str:
@@ -122,6 +144,7 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
             if type(data.get("duration_ms")) is not int or not 0 < data["duration_ms"] <= 300:
                 raise ValueError("prazo de navegação inválido")
         else:
+            speed_percentages(data)
             if data.get("target", "rover") not in ("rover", "manipulator"):
                 raise ValueError("target inválido")
             if "take_control" in data and not isinstance(data["take_control"], bool):

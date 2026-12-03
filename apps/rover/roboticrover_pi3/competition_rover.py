@@ -18,12 +18,10 @@ from .competition import (
 )
 from .config import Config
 from .main import RoverMqtt
+from .protocol import drive_vector, speed_percentages
 
 LOG = logging.getLogger(__name__)
 REFERENCE_COMMANDS = frozenset({"vel", "stop", "mode", "arm", "gripper"})
-DRIVE = {"AVANCAR": (1, 0), "RECUAR": (-1, 0), "ESQUERDA": (0, 1), "DIREITA": (0, -1),
-         "AVANCAR_ESQUERDA": (.75, .25), "AVANCAR_DIREITA": (.75, -.25),
-         "RECUAR_ESQUERDA": (-.75, -.25), "RECUAR_DIREITA": (-.75, .25)}
 PHASES = {"SEGURO_ESPERA": "IDLE", "BUSCA": "BUSCA", "APROXIMACAO": "BUSCA_ARTEFATO",
           "RETORNO": "NAVEGACAO", "DEPOSITO": "IDLE"}
 
@@ -121,10 +119,12 @@ class CompetitionRover(RoverMqtt):
                 self.identified = False
         elif data.get("target", "rover") == "rover":
             self.collecting = False
-            self._set_drive(DRIVE[data["action"]], min(VELOCITY_LEASE, data["duration_ms"] / 1000))
+            self._set_drive(drive_vector(data["action"], **speed_percentages(data)),
+                            min(VELOCITY_LEASE, data["duration_ms"] / 1000))
         else:
             self._stop_drive()
-            self.collecting = True
+            axis = "linear_speed_pct" if data["action"] in {"SUBIR", "DESCER"} else "angular_speed_pct"
+            self.collecting = speed_percentages(data)[axis] > 0
 
     def _on_message(self, client, userdata, msg):
         if msg.retain:

@@ -9,6 +9,7 @@ import time
 from uuid import UUID
 
 from .contracts import ContractError, decode, parse_time, utc_now, validate
+from roboticrover_pi3.protocol import DEFAULT_SPEED_PCT, drive_vector, speed_percentages
 
 SAFE = "SEGURO_ESPERA"
 TRANSITIONS = {
@@ -39,6 +40,8 @@ class Controller:
         self.manual_authorized = False
         self.control_target = "rover"
         self.arm_motion = "PARAR"
+        self.manual_speeds = {target: {"linear_speed_pct": DEFAULT_SPEED_PCT, "angular_speed_pct": DEFAULT_SPEED_PCT}
+                              for target in ("rover", "manipulator")}
         self.cache = OrderedDict()
 
     def log(self, event, message, level="INFO"):
@@ -60,6 +63,7 @@ class Controller:
                                   "reason": reason, "motion": self.motion,
                                   "manual_enabled": self.manual_authorized,
                                   "control_target": self.control_target,
+                                  **self.manual_speeds[self.control_target],
                                   "arm_motion": self.arm_motion})
         self.log("state_changed", previous + " -> " + state + ": " + reason)
 
@@ -160,6 +164,7 @@ class Controller:
                 self.manual_authorized = ((manual_stop or takeover) and self.station_alive() and not self.faulted)
                 if topic == "rover/cmd/manual":
                     self.control_target = data.get("target", "rover")
+                    self.manual_speeds[self.control_target] = speed_percentages(data)
                 self.set_state(self.state if manual_stop else SAFE,
                                "manual_motion_stopped" if manual_stop else "operator_stop")
             else:
@@ -190,12 +195,17 @@ class Controller:
                     if action not in allowed:
                         raise ContractError("ACTION_TARGET_MISMATCH")
                     self.control_target = target
-                    self.motion = action if target == "rover" else "PARAR"
-                    self.arm_motion = action if target == "manipulator" else "PARAR"
-                    self.motion_deadline = self.monotonic() + data["duration_ms"] / 1000
+                    speeds = speed_percentages(data)
+                    self.manual_speeds[target] = speeds
+                    moving = (any(drive_vector(action, **speeds)) if target == "rover" else
+                              speeds["linear_speed_pct" if action in {"SUBIR", "DESCER"} else "angular_speed_pct"] > 0)
+                    self.motion = action if moving and target == "rover" else "PARAR"
+                    self.arm_motion = action if moving and target == "manipulator" else "PARAR"
+                    self.motion_deadline = self.monotonic() + data["duration_ms"] / 1000 if moving else None
                     self.emit("rover/estado", {"state": self.state, "previous_state": self.state,
                                               "reason": "simulated_manual_action", "motion": self.motion,
                                               "manual_enabled": True, "control_target": target,
+                                              **speeds,
                                               "arm_motion": self.arm_motion})
                     self.log("simulated_motion", "Ação artificial: " + target + " / " + action)
             result = self._ack(command_id, topic, True, "ACCEPTED")
@@ -213,4 +223,5 @@ class Controller:
     def _ack(self, command_id, topic, accepted, reason):
         return {"command_id": command_id, "topic": topic, "accepted": accepted,
                 "reason": reason, "state": self.state, "duplicate": False,
+                **self.manual_speeds[self.control_target],
                 "control_target": self.control_target}

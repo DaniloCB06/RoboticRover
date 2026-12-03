@@ -6,7 +6,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Optional
 
-from .protocol import ROVER_ACTIONS, Received
+from .protocol import DEFAULT_SPEED_PCT, ROVER_ACTIONS, Received, speed_percentages
 
 ALLOWED_NEXT = {
     "SEGURO_ESPERA": {"BUSCA"},
@@ -38,7 +38,13 @@ class SimulatedController:
         self.heartbeat_timeout = heartbeat_timeout
         self.manual_authorized = False
         self.control_target = "rover"
+        self.manual_speeds = {target: {"linear_speed_pct": DEFAULT_SPEED_PCT, "angular_speed_pct": DEFAULT_SPEED_PCT}
+                              for target in ("rover", "manipulator")}
         self._ids: OrderedDict[str, None] = OrderedDict()
+
+    @property
+    def selected_speeds(self):
+        return self.manual_speeds[self.control_target]
 
     def heartbeat(self, packet: Received, *, at: Optional[float] = None) -> None:
         next_session = packet.data["session_id"]
@@ -87,12 +93,15 @@ class SimulatedController:
                     and self.manual_authorized and self.station_ok(at=at)
                     and self.state in {"CAPTURA_MANUAL", "AGUARDANDO_PEGA"}):
                 self.control_target = data.get("target", self.control_target)
+                self.manual_speeds[self.control_target] = speed_percentages(data)
                 return Decision(command_id, True, "manual_motion_stopped", self.state,
                                 control_target=self.control_target)
             self.state = "SEGURO_ESPERA"
             self.manual_authorized = (data.get("take_control", False)
                                       and self.station_ok(at=at))
             self.control_target = data.get("target", self.control_target)
+            if packet.event_type == "manual_command":
+                self.manual_speeds[self.control_target] = speed_percentages(data)
             return Decision(command_id, True, "safe_state_requested", self.state,
                             control_target=self.control_target)
 
@@ -123,5 +132,6 @@ class SimulatedController:
         if data.get("take_control", False) or data["action"] not in allowed:
             return Decision(command_id, False, "action_target_mismatch", self.state)
         self.control_target = target
+        self.manual_speeds[target] = speed_percentages(data)
         return Decision(command_id, True, "manual_command_received_no_actuation", self.state,
                         control_target=target)

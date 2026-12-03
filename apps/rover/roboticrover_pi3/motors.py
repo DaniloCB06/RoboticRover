@@ -8,13 +8,10 @@ import os
 import secrets
 import time
 
+from .protocol import DEFAULT_SPEED_PCT, drive_vector
+
 MAX_FRAME = 128
 OPCODES = {"HELLO": 1, "ARM": 2, "WHEELS": 3, "STOP": 4, "DISARM": 5}
-DIRECTIONS = {
-    "AVANCAR": (1, 1), "RECUAR": (-1, -1), "ESQUERDA": (-1, 1), "DIREITA": (1, -1),
-    "AVANCAR_ESQUERDA": (.5, 1), "AVANCAR_DIREITA": (1, .5),
-    "RECUAR_ESQUERDA": (-.5, -1), "RECUAR_DIREITA": (-1, -.5),
-}
 
 
 class MotorError(RuntimeError):
@@ -155,16 +152,20 @@ class SerialMotors:
             self.serial = None
         raise MotorError(self.fault) from exc
 
-    def move(self, action, duration_ms):
+    def move(self, action, duration_ms, *, linear_speed_pct=DEFAULT_SPEED_PCT, angular_speed_pct=DEFAULT_SPEED_PCT):
         if self.fault:
             raise MotorError(self.fault)
-        left, right = DIRECTIONS[action]
+        linear, angular = drive_vector(action, linear_speed_pct=linear_speed_pct, angular_speed_pct=angular_speed_pct)
+        left, right = linear - angular, linear + angular
         ttl = min(self.config.lease_ms, duration_ms)
         if ttl < 1:
             raise MotorError("comando já expirado")
         started = self.clock()
         left = round(left * self.config.pwm * (-1 if self.config.invert_left else 1))
         right = round(right * self.config.pwm * (-1 if self.config.invert_right else 1))
+        if left == 0 and right == 0:
+            self.stop()
+            return
         if self.left * left < 0 or self.right * right < 0:
             self.stop()
             self.sleep(.05)  # Intervalo provisório de bancada; medir sob carga.

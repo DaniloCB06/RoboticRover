@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import fcntl
 import ipaddress
 import json
@@ -34,14 +35,25 @@ runtime.mkdir(exist_ok=True)
 lock = (runtime / "inicia_comunicacao.lock").open("a")
 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 stopped = threading.Event()
+stop_reason = ["solicitação da estação"]
+def stop_signal(signum, _frame):
+    stop_reason[0] = "sinal " + str(signum)
+    stopped.set()
 for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-    signal.signal(signum, lambda *_: stopped.set())
+    signal.signal(signum, stop_signal)
 lease = [time.monotonic()]
 def watch_parent():
-    for line in sys.stdin:
-        if line.strip() == "stop": break
-        if line.strip() == "keepalive": lease[0] = time.monotonic()
-    stopped.set()
+    try:
+        for line in sys.stdin:
+            if line.strip() == "stop":
+                stopped.set()
+                return
+            if line.strip() == "keepalive": lease[0] = time.monotonic()
+        stop_reason[0] = "canal SSH da estação fechado"
+    except OSError as exc:
+        stop_reason[0] = "falha no canal SSH: " + str(exc)
+    finally:
+        stopped.set()
 threading.Thread(target=watch_parent, daemon=True).start()
 processes = []
 logs = []
@@ -58,12 +70,15 @@ try:
                       "logs": [str(Path(log.name).resolve()) for log in logs]}), flush=True)
     while not stopped.wait(.25):
         if time.monotonic() - lease[0] > 10:
+            stop_reason[0] = "estação não renovou a sessão por 10 segundos"
             print(json.dumps({"error": "Estação não renovou a sessão; encerrando a Pi"}), flush=True)
             code = 1
             break
         for name, process in processes:
             if process.poll() is not None:
-                print(json.dumps({"error": name + " encerrou", "code": process.returncode}), flush=True)
+                stop_reason[0] = name + " encerrou"
+                print(json.dumps({"error": stop_reason[0], "code": process.returncode,
+                                  "log": str((runtime / (data["run_id"] + "-" + name + ".log")).resolve())}), flush=True)
                 code = 1
                 stopped.set()
                 break
@@ -80,18 +95,27 @@ finally:
             except ProcessLookupError: pass
             process.wait()
     for log in logs: log.close()
-    print(json.dumps({"stopped": True}), flush=True)
+    print(json.dumps({"stopped": True, "reason": stop_reason[0]}), flush=True)
 sys.exit(code)
 '''
 
 REMOTE_CHECK = r'''
-import importlib.util, json, os, socket
+import importlib.util, inspect, json, os, socket
 from pathlib import Path
 directory = Path(__import__("sys").argv[1])
 os.chdir(directory)
 required = ["roboticrover_pi3.camera", "roboticrover_pi3.competition_video", "aiortc", "av", "dotenv", "paho.mqtt"]
 mission_events = importlib.util.find_spec("roboticrover_pi3.rover_navigation") is not None
 missing = [module for module in required if importlib.util.find_spec(module) is None]
+speed_controls = False
+if not missing:
+    from roboticrover_pi3 import protocol
+    from roboticrover_pi3.controller import SimulatedController
+    from roboticrover_pi3.motors import SerialMotors
+    speed_controls = (callable(getattr(protocol, "speed_percentages", None))
+                      and hasattr(SimulatedController, "selected_speeds")
+                      and all(key in inspect.signature(SerialMotors.move).parameters
+                              for key in ("linear_speed_pct", "angular_speed_pct")))
 running = []
 for item in Path("/proc").iterdir():
     if not item.name.isdigit(): continue
@@ -110,6 +134,7 @@ for port, kind in ((8080, socket.SOCK_STREAM), (5002, socket.SOCK_DGRAM)):
 camera = Path("/dev/v4l/by-id/usb-Generic_USB2.0_PC_CAMERA-video-index0").exists()
 print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "missing": missing,
                   "mission_events": mission_events,
+                  "speed_controls": speed_controls,
                   "running": running, "ports": ports, "camera": camera,
                   "ffmpeg": __import__("shutil").which("ffmpeg")}))
 '''
@@ -130,9 +155,16 @@ def choose_mode(value=None):
 
 def port_free(port, kind=socket.SOCK_STREAM):
     with socket.socket(socket.AF_INET, kind) as sock:
+        if kind == socket.SOCK_STREAM:
+            # Conexões de uma execução encerrada podem permanecer em TIME_WAIT.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("0.0.0.0", port))
+            if kind == socket.SOCK_STREAM:
+                sock.listen(1)
         except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise RuntimeError(f"Não foi possível verificar a porta {port}: {exc}") from exc
             raise RuntimeError(f"Porta {port} ocupada no Mac. Pare o processo anterior antes de iniciar.") from exc
 
 
@@ -174,15 +206,22 @@ def build_commands(mode, mac_ip, pi_dir, config):
     return local, remote
 
 
+class RemoteSessionError(RuntimeError):
+    """Falha recuperável na sessão que supervisiona os serviços da Pi."""
+
+
 class Launcher:
     def __init__(self, args, mode, config):
         self.args, self.mode, self.config = args, mode, config
         self.processes = []
         self.logs = []
         self.remote = None
+        self.remote_reader = None
+        self.remote_log = None
         self.remote_ready = threading.Event()
         self.remote_stopped = threading.Event()
         self.messages = []
+        self.remote_environment = None
         self.master = False
         self.master_pid = None
         self.socket_dir = Path(tempfile.mkdtemp(prefix="rr-start-", dir="/tmp"))
@@ -193,16 +232,31 @@ class Launcher:
         return ["ssh", "-4", "-S", self.socket, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
                 *extra, self.args.pi]
 
-    def connect(self):
+    def connect(self, *, interactive=True):
+        if not interactive:
+            result = subprocess.run(self.ssh("-O", "check"), capture_output=True, text=True, timeout=3)
+            if result.returncode == 0:
+                return
+            self.master_pid = None
+            Path(self.socket).unlink(missing_ok=True)
         command = ["ssh", "-4", "-M", "-f", "-N", "-S", self.socket, "-o", "ControlMaster=yes",
                    "-o", "ControlPersist=no", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5",
-                   "-o", "ServerAliveCountMax=3", "-o", "ExitOnForwardFailure=yes",
+                   "-o", "ServerAliveCountMax=6", "-o", "ExitOnForwardFailure=yes",
                    "-o", "StrictHostKeyChecking=accept-new"]
         if self.mode == 1:
             command += ["-R", "127.0.0.1:18883:127.0.0.1:1883"]
-        print(f"Conectando a {self.args.pi}. Digite a senha SSH se ela for solicitada.", flush=True)
+        if interactive:
+            print(f"Conectando a {self.args.pi}. Digite a senha SSH se ela for solicitada.", flush=True)
+        else:
+            command += ["-o", "BatchMode=yes"]
         self.master = True
-        subprocess.run(command + [self.args.pi], check=True)
+        if interactive:
+            subprocess.run(command + [self.args.pi], check=True)
+        else:
+            result = subprocess.run(command + [self.args.pi], stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True, timeout=12)
+            if result.returncode:
+                raise RemoteSessionError(result.stderr.strip() or "Não foi possível reconectar o SSH.")
         result = subprocess.run(self.ssh("-O", "check"), capture_output=True, text=True, timeout=3)
         match = re.search(r"pid=(\d+)", result.stderr)
         if result.returncode or match is None:
@@ -220,6 +274,8 @@ class Launcher:
             raise RuntimeError("Atualize o código apps/rover/roboticrover_pi3 na Pi: falta a integração de missão/manual/publicação.")
         if info["missing"]:
             raise RuntimeError("Faltam módulos na Pi: " + ", ".join(info["missing"]))
+        if not info.get("speed_controls"):
+            raise RuntimeError("Atualize todo apps/rover/roboticrover_pi3 na Pi: o cliente instalado ainda não aplica os sliders de velocidade linear/angular.")
         if info["running"] or info["ports"]:
             raise RuntimeError("Já há processos/portas do Rover ativos na Pi. Pare-os primeiro: " +
                                json.dumps({"processos": info["running"], "portas": info["ports"]}))
@@ -240,12 +296,23 @@ class Launcher:
         print(f"IP do Mac para o vídeo: {mac_ip}; IP da Pi: {info['connection'][2]}", flush=True)
         return mac_ip
 
-    def ensure_running(self):
+    def ensure_running(self, *, check_remote=True):
         for name, process in self.processes:
             if process.poll() is not None:
                 raise RuntimeError(f"{name} encerrou (código {process.returncode}). Consulte {RUNTIME / (self.run_id + '-' + name + '.log')}")
-        if self.remote is not None and self.remote.poll() is not None:
-            raise RuntimeError("A sessão dos processos da Pi encerrou. " + " ".join(self.messages[-3:]))
+        if check_remote and self.remote is not None and self.remote.poll() is not None:
+            if self.remote_reader is not None:
+                self.remote_reader.join(timeout=.5)
+            raise RemoteSessionError(f"Sessão SSH da Pi encerrou (código {self.remote.returncode}). " +
+                                     " ".join(self.messages[-3:]) +
+                                     f" Consulte {RUNTIME / (self.run_id + '-ssh.log')}")
+
+    def renew_remote(self):
+        try:
+            self.remote.stdin.write("keepalive\n")
+            self.remote.stdin.flush()
+        except (OSError, ValueError) as exc:
+            raise RemoteSessionError("O canal SSH da Pi deixou de aceitar a renovação da sessão.") from exc
 
     def start_local(self, name, command, environment, port):
         log = (RUNTIME / (self.run_id + "-" + name + ".log")).open("a")
@@ -266,16 +333,22 @@ class Launcher:
             raise RuntimeError(f"{name} não abriu a porta {port} a tempo.")
 
     def start_remote(self, commands, environment):
+        self.remote_environment = environment
+        self.remote_ready.clear()
+        self.remote_stopped.clear()
+        self.messages.clear()
+        if self.remote_log is None:
+            self.remote_log = (RUNTIME / (self.run_id + "-ssh.log")).open("a")
+            self.logs.append(self.remote_log)
         python = self.args.pi_dir + "/apps/rover/.venv/bin/python"
         command = shlex.join([python, "-u", "-c", REMOTE_RUNNER])
         self.remote = subprocess.Popen(self.ssh() + [command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, text=True, start_new_session=True)
-        self.remote.stdin.write(json.dumps({"directory": self.args.pi_dir, "run_id": self.run_id,
-                                           "commands": commands, "environment": environment}) + "\n")
-        self.remote.stdin.flush()
-
+        remote = self.remote
         def read_messages():
-            for line in self.remote.stdout:
+            for line in remote.stdout:
+                self.remote_log.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line)
+                self.remote_log.flush()
                 self.messages.append(line.strip())
                 self.messages[:] = self.messages[-10:]
                 try:
@@ -283,19 +356,102 @@ class Launcher:
                 except ValueError:
                     print("SSH: " + line.strip(), flush=True)
                     continue
+                if not isinstance(data, dict):
+                    continue
                 if data.get("ready"):
                     print("Pi: Rover, webcam e publicador WebRTC iniciados.", flush=True)
                     print("Logs na Pi: " + ", ".join(data["logs"]), flush=True)
                     self.remote_ready.set()
                 if data.get("stopped"):
                     self.remote_stopped.set()
+                if data.get("error"):
+                    print("Pi: " + data["error"] + (" · log: " + data["log"] if data.get("log") else ""), flush=True)
 
-        threading.Thread(target=read_messages, daemon=True).start()
+        self.remote_reader = threading.Thread(target=read_messages, daemon=True)
+        self.remote_reader.start()
+        try:
+            remote.stdin.write(json.dumps({"directory": self.args.pi_dir, "run_id": self.run_id,
+                                          "commands": commands, "environment": environment}) + "\n")
+            remote.stdin.flush()
+        except (OSError, ValueError) as exc:
+            raise RemoteSessionError("O SSH encerrou antes de receber os comandos da Pi.") from exc
         deadline = time.monotonic() + 15
         while not self.remote_ready.wait(.1):
             self.ensure_running()
             if time.monotonic() >= deadline:
-                raise RuntimeError("A Pi não confirmou a inicialização dos processos.")
+                raise RemoteSessionError("A Pi não confirmou a inicialização dos processos.")
+
+    def release_remote_channel(self):
+        """Fecha somente o canal desta execução e espera o supervisor antigo parar."""
+        remote = self.remote
+        if remote is None:
+            return
+        if remote.stdin and not remote.stdin.closed:
+            try:
+                remote.stdin.write("stop\n")
+                remote.stdin.flush()
+            except (OSError, ValueError):
+                pass
+            try:
+                remote.stdin.close()
+            except OSError:
+                pass
+        if remote.poll() is None:
+            # Não bloqueia indefinidamente num transporte de rede interrompido.
+            remote.terminate()
+        try:
+            remote.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            remote.kill()
+            remote.wait()
+        if self.remote_reader is not None:
+            self.remote_reader.join(timeout=2)
+            if self.remote_reader.is_alive():
+                raise RemoteSessionError("Aguardando o encerramento do leitor da sessão SSH anterior.")
+        for pipe in (remote.stdin, remote.stdout):
+            if pipe and not pipe.closed:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+        self.remote = None
+        self.remote_reader = None
+
+    def recover_remote(self, stopping):
+        print("Comunicação com a Pi interrompida. A dashboard e os serviços do Mac permanecem ativos.\n"
+              "Aguardando a Pi para reconectar; movimentos anteriores não serão retomados.", flush=True)
+        last_error = None
+        last_report = 0
+        while not stopping.is_set():
+            self.ensure_running(check_remote=False)
+            try:
+                self.release_remote_channel()
+                try:
+                    self.connect(interactive=False)
+                except RemoteSessionError as exc:
+                    if "Permission denied" not in str(exc):
+                        raise
+                    if stopping.is_set():
+                        return False
+                    print("A conexão SSH anterior foi perdida e a Pi exige autenticação novamente.", flush=True)
+                    self.connect(interactive=True)
+                if stopping.is_set():
+                    return False
+                mac_ip = self.check_pi()
+                _, commands = build_commands(self.mode, mac_ip, self.args.pi_dir, self.config)
+                if stopping.is_set():
+                    return False
+                self.start_remote(commands, self.remote_environment)
+                print("Comunicação com a Pi recuperada. Solicite MANUAL ou BUSCA novamente na dashboard.", flush=True)
+                return True
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+                message = str(exc)
+                now = time.monotonic()
+                if message != last_error or now - last_report >= 30:
+                    print("Reconexão pendente: " + message, flush=True)
+                    last_error, last_report = message, now
+                stopping.wait(3)
+        return False
 
     def close(self):
         print("\nEncerrando os processos iniciados por este programa…", flush=True)
@@ -318,6 +474,8 @@ class Launcher:
                     self.remote.wait()
             if not self.remote_stopped.wait(.5):
                 print("Sem confirmação de encerramento da Pi. Se a rede caiu, confira os processos nela.", flush=True)
+            if self.remote_reader is not None:
+                self.remote_reader.join(timeout=2)
         for _, process in reversed(self.processes):
             if process.poll() is None:
                 try:
@@ -451,7 +609,12 @@ def main():
                                       MOTOR_INVERT_RIGHT="1" if args.invert_right else "0",
                                       NAVIGATION_SOURCE=os.getenv("NAVIGATION_SOURCE", "station-navigation"),
                                       STATION_SOURCE=os.getenv("STATION_SOURCE", "station-nodered"))
-            launcher.start_remote(remote, remote_environment)
+            try:
+                launcher.start_remote(remote, remote_environment)
+            except RemoteSessionError as exc:
+                print("Aviso: " + str(exc), flush=True)
+                if not launcher.recover_remote(stopping):
+                    return
             print("\nServiços iniciados. Dashboard: http://127.0.0.1:1880/dashboard", flush=True)
             print(f"Vídeo local: http://127.0.0.1:8890/rover/{arena.team}", flush=True)
             print("YOLO na estação: identificação automática ao entrar no MANUAL; última peça salva para publicação.", flush=True)
@@ -459,11 +622,16 @@ def main():
             print("Pressione Ctrl+C para encerrar todos os processos desta execução.", flush=True)
             last_keepalive = time.monotonic()
             while not stopping.wait(.25):
-                launcher.ensure_running()
-                if time.monotonic() - last_keepalive >= 1:
-                    launcher.remote.stdin.write("keepalive\n")
-                    launcher.remote.stdin.flush()
-                    last_keepalive = time.monotonic()
+                try:
+                    launcher.ensure_running()
+                    if time.monotonic() - last_keepalive >= 1:
+                        launcher.renew_remote()
+                        last_keepalive = time.monotonic()
+                except RemoteSessionError as exc:
+                    print("Aviso: " + str(exc), flush=True)
+                    if not launcher.recover_remote(stopping):
+                        break
+                    last_keepalive = 0
         finally:
             launcher.close()
 

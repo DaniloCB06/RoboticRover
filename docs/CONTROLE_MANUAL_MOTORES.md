@@ -24,8 +24,9 @@ a renovação. **O braço continua sem atuação** e seus comandos não movem ro
 
 O painel do Rover tem oito direções e parada central. As laterais usam ícones
 curvos para giro no próprio eixo; as diagonais avançam/recuam em curva, com a
-referência da roda interna reduzida à metade. A tabela usa `P = MOTOR_PWM`, antes
-das inversões configuradas para a fiação:
+referência da roda interna reduzida à metade quando os dois percentuais são iguais.
+A tabela mostra os dois sliders em **100%**, usando `P = MOTOR_PWM`, antes das
+inversões configuradas para a fiação:
 
 | Botão | Comando | Roda esquerda | Roda direita |
 | --- | --- | --- | --- |
@@ -43,6 +44,22 @@ renovação, inversão e parada continuam valendo. As diagonais são acionadas p
 botões na tela; WASD/setas mantêm os quatro movimentos tradicionais. Ao selecionar
 o braço, as diagonais ficam ocultas e as setas esquerda/direita voltam ao desenho
 tradicional. O braço continua aceitando apenas seus comandos atuais.
+
+O cartão **Velocidade** oferece sliders linear e angular de **0% a 100%**, ambos
+iniciando em **40%** a cada abertura da página. Rover e braço mantêm valores
+separados durante a sessão. No Rover, linear ajusta avanço/ré e angular ajusta
+giros. Para as diagonais, os componentes de referência são `v = ±0,75 × linear/100`
+e `ω = ±0,25 × angular/100`, com sinais conforme a direção; as rodas recebem
+`P × (v − ω)` e `P × (v + ω)`. Portanto, com ambos em 40%, avanço usa PWM 32
+quando `MOTOR_PWM=80`; uma diagonal usa magnitudes 16 e 32. Percentuais diferentes
+alteram a curvatura e podem produzir um giro se o componente linear estiver em zero.
+Uma referência final zero desarma a tração. **100% corresponde ao limite configurado
+em `MOTOR_PWM`**, sem alterar os limites do firmware.
+
+No braço, linear acompanha SUBIR/DESCER e angular acompanha ESQUERDA/DIREITA.
+Os percentuais seguem no comando e são armazenados pelo controlador/simulador;
+o backend serial continua sem atuação física do braço. A configuração de peça e
+as tags ficam no botão **Busca ⚙** do cartão, preservando essas funções.
 
 Para usar as diagonais no Rover físico, atualize `apps/rover/roboticrover_pi3/`
 na Pi junto com a dashboard. O protocolo serial RR1 já aceita referências

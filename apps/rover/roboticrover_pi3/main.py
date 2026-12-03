@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 from .config import Config
 from .controller import SimulatedController
 from .protocol import MAX_PAYLOAD_BYTES, envelope, read_packet
-from .protocol import parse_time
+from .protocol import parse_time, speed_percentages
 from .motors import MotorError, configured_motors
 from .rover_navigation import RoverNavigation
 
@@ -106,12 +106,12 @@ class RoverMqtt(RoverNavigation):
             return
         if event_type == "state":
             data = dict(data, manual_enabled=self.controller.manual_authorized,
-                        control_target=self.controller.control_target)
+                        control_target=self.controller.control_target, **self.controller.selected_speeds)
             data["hardware_actuation"] = self.motors is not None and not self.motors.fault
             data["motor_backend"] = "serial" if self.motors else "simulation"
             data.update(self._navigation_fields())
         elif event_type == "ack":
-            data = dict(data, control_target=self.controller.control_target)
+            data = dict(data, control_target=self.controller.control_target, **self.controller.selected_speeds)
         if event_type in ("state", "ack"):
             simulated = self.motors is None
         info = self._client.publish(self._topic(topic), envelope(event_type, data, simulated), qos=1, retain=retain)
@@ -238,7 +238,7 @@ class RoverMqtt(RoverNavigation):
             if remaining <= 0:
                 self.motors.stop()
                 return replace(decision, accepted=False, execution="not_dispatched", reason="command_expired_before_serial")
-            self.motors.move(data["action"], min(data["duration_ms"], remaining))
+            self.motors.move(data["action"], min(data["duration_ms"], remaining), **speed_percentages(data))
             return replace(decision, execution="mega_accepted", reason="mega_pwm_accepted_no_motion_feedback")
         except MotorError as exc:
             self._motor_fault(exc)

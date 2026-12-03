@@ -14,24 +14,28 @@
     button:disabled { cursor:not-allowed; opacity:.32; }
     button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid var(--blue); outline-offset:4px; }
     [hidden] { display:none !important; }
-    .topbar { min-height:76px; padding:16px 32px; display:flex; align-items:center; justify-content:space-between; gap:20px; border-bottom:1px solid var(--line); }
-    .brand { font-size:22px; font-weight:750; letter-spacing:-.8px; display:flex; gap:12px; align-items:center; }
-    .brand-mark { color:var(--blue); font:700 13px monospace; border:1px solid #355078; padding:8px; border-radius:10px; letter-spacing:0; }
+    .topbar { min-height:52px; padding:8px 20px; display:flex; align-items:center; justify-content:space-between; gap:16px; border-bottom:1px solid var(--line); }
+    .brand { font-size:18px; font-weight:750; letter-spacing:-.6px; display:flex; gap:9px; align-items:center; }
+    .brand-mark { color:var(--blue); font:700 11px monospace; border:1px solid #355078; padding:6px; border-radius:8px; letter-spacing:0; }
     .top-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
     .quiet-button { border:1px solid var(--line); background:transparent; padding:9px 12px; border-radius:8px; text-decoration:none; color:var(--muted); font-size:12px; }
     .quiet-button:hover { color:var(--text); background:#1a2533; }
     .status { display:inline-flex; align-items:center; gap:7px; font:11px monospace; color:var(--muted); }
     .status::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
     .status.online { color:var(--green); } .status.offline { color:var(--red); }
-    main { max-width:1600px; margin:auto; padding:24px 32px 32px; }
-    .mode-bar { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:24px; }
-    .mode-button { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px 18px; display:flex; align-items:center; gap:12px; text-align:left; transition:background .15s,border-color .15s; }
-    .mode-button .number { color:var(--muted); font:12px monospace; }
-    .mode-button strong { font-size:12px; letter-spacing:1px; } .mode-button small { display:block; color:var(--muted); font-size:11px; margin-top:4px; }
+    main { max-width:2048px; margin:auto; padding:16px 20px 12px; }
+    .mode-bar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+    .mode-button { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:11px 9px; display:flex; align-items:center; gap:7px; text-align:left; transition:background .15s,border-color .15s; min-width:0; }
+    .mode-button .number { color:var(--muted); font:10px monospace; }
+    .mode-button strong { font-size:10px; letter-spacing:.5px; } .mode-button small { display:block; color:var(--muted); font-size:10px; margin-top:4px; }
     .mode-button[aria-pressed="true"] { background:#14283f; border-color:var(--blue); } .mode-button[aria-pressed="true"] .number { color:var(--blue); }
-    .workspace { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(320px,1fr); gap:20px; }
-    .camera { position:relative; background:#05080d; border:1px solid var(--line); border-radius:14px; overflow:hidden; min-height:420px; }
-    .camera-stage { position:absolute; inset:0; display:grid; place-items:center; }
+    .workspace { --logs-width:252px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 280px var(--logs-width); grid-template-areas:"arena rover controls logs"; gap:12px; height:calc(100dvh - 104px); min-height:660px; }
+    .workspace[data-logs-collapsed="true"] { --logs-width:40px; }
+    .workspace[data-camera-focus="rover"] .camera-arena,.workspace[data-camera-focus="satellite"] .camera-rover { display:none; }
+    .workspace[data-camera-focus="rover"] .camera-rover,.workspace[data-camera-focus="satellite"] .camera-arena { grid-column:1 / 3; grid-row:1; }
+    .camera { position:relative; background:#05080d; border:1px solid var(--line); border-radius:12px; overflow:hidden; min-width:0; min-height:340px; }
+    .camera-arena { grid-area:arena; } .camera-rover { grid-area:rover; }
+    .camera-stage { position:absolute; inset:48px 0 0; display:grid; place-items:center; }
     .camera-stage video,.camera-stage img,.camera-stage iframe { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; border:0; }
     .vision-overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; }
     .vision-controls { position:absolute; bottom:14px; left:16px; z-index:2; max-width:calc(100% - 32px); display:grid; gap:6px; justify-items:start; }
@@ -40,19 +44,22 @@
     .vision-toggle[aria-checked="false"] { border-color:var(--line); color:var(--muted); }
     .vision-toggle[aria-checked="false"]::before { background:var(--muted); box-shadow:inset 10px 0 0 2px #08101b; }
     .vision-reason { margin:0; padding:4px 7px; border-radius:5px; background:#08101be8; color:var(--muted); font-size:10px; max-width:260px; }
-    .camera:has(.vision-controls:not([hidden])) .camera-state { bottom:94px; }
-    .camera-state { position:absolute; bottom:14px; right:16px; z-index:2; padding:6px 9px; border-radius:6px; background:#08101bcf; color:var(--muted); font:10px monospace; }
-    .camera-empty { text-align:center; color:var(--muted); padding:85px 30px; }
+    .camera-state { position:absolute; top:60px; left:12px; z-index:2; max-width:calc(100% - 24px); padding:6px 9px; border-radius:6px; background:#08101bcf; color:var(--muted); font:10px monospace; }
+    .camera-empty { text-align:center; color:var(--muted); padding:70px 22px; }
     .camera-empty .crosshair { display:block; font-size:42px; font-weight:200; color:#36506e; margin-bottom:20px; }
     .camera-empty strong { display:block; color:#b5c3d4; font-weight:500; margin-bottom:9px; }
-    .camera-empty p { font-size:12px; margin:0; }
-    .camera-top { position:absolute; top:16px; left:16px; right:16px; display:flex; justify-content:space-between; gap:8px; align-items:start; z-index:2; }
-    .view-switch { display:flex; padding:4px; gap:3px; background:#0c131ee8; border:1px solid var(--line); border-radius:9px; }
-    .view-switch button { padding:9px 12px; border:0; border-radius:6px; background:none; color:var(--muted); font-size:12px; }
-    .view-switch button[aria-pressed="true"] { background:#24354b; color:var(--text); }
-    .camera-settings { background:#0c131ee8; }
-    .control-panel { display:flex; flex-direction:column; gap:16px; min-width:0; }
-    .control-pad { background:var(--panel); border:1px solid var(--line); border-radius:14px; flex:1; min-height:288px; display:grid; place-items:center; position:relative; padding:24px; }
+    .camera-empty p { font-size:12px; line-height:1.6; margin:0; }
+    .camera-top { position:absolute; top:0; left:0; right:0; height:48px; padding:9px 12px; display:flex; justify-content:space-between; gap:8px; align-items:center; z-index:2; background:#101822; border-bottom:1px solid var(--line); }
+    .camera-heading { display:flex; align-items:center; gap:8px; min-width:0; }
+    .camera-heading strong { font-size:12px; font-weight:600; }
+    .camera-heading span { color:var(--muted); font:10px monospace; border:1px solid var(--line); border-radius:5px; padding:3px 5px; }
+    .camera-settings { background:#0c131ee8; padding:5px 8px; }
+    .camera-actions { display:flex; gap:6px; }
+    .camera-expand { font-size:17px; line-height:17px; }
+    .camera-expand[aria-pressed="true"] { border-color:var(--blue); color:var(--blue); }
+    .control-panel { grid-area:controls; display:flex; flex-direction:column; gap:10px; min-width:0; min-height:0; overflow:auto; scrollbar-width:thin; }
+    .control-panel > * { flex-shrink:0; }
+    .control-pad { background:var(--panel); border:1px solid var(--line); border-radius:12px; flex:1; min-height:232px; display:grid; place-items:center; position:relative; padding:16px; }
     .control-tools { position:absolute; top:12px; left:14px; right:14px; display:flex; justify-content:space-between; gap:10px; }
     .control-tools button { background:#142031; border:1px solid #334158; border-radius:8px; padding:7px 10px; font-size:12px; }
     .control-tools .info-button { border-radius:50%; width:30px; height:30px; padding:0; }
@@ -60,7 +67,7 @@
     .help-copy { color:#bdcbdb; font-size:14px; line-height:1.8; }
     .help-copy p { margin:0 0 16px; }
     .help-copy kbd { background:#23324a; padding:2px 6px; border-radius:4px; font-family:monospace; }
-    .pad { display:grid; grid-template-columns:repeat(3,64px); grid-template-rows:repeat(3,64px); gap:9px; }
+    .pad { display:grid; grid-template-columns:repeat(3,52px); grid-template-rows:repeat(3,52px); gap:7px; }
     .direction { display:grid; place-items:center; border:1px solid #334158; border-radius:12px; background:#1c2838; font-size:25px; transition:background .12s; }
     .direction:hover:not(:disabled) { background:#2d4563; }
     .direction:active:not(:disabled) { background:#35577d; }
@@ -72,34 +79,55 @@
     .control-pad[data-target="manipulator"] .arm-direction { display:inline; }
     .direction.stop { background:#3c1f29; border-color:#74343f; color:var(--red); font-size:20px; }
     .control-pad[data-locked="true"] .direction { opacity:.22; filter:grayscale(1); }
-    .summary { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-    .summary-card { padding:17px; min-height:112px; border-radius:12px; border:1px solid var(--line); background:var(--panel); min-width:0; }
+    .summary-card { padding:15px; min-height:108px; border-radius:12px; border:1px solid var(--line); background:var(--panel); min-width:0; }
     .eyebrow { font-size:10px; letter-spacing:1.4px; font-weight:650; color:var(--muted); text-transform:uppercase; }
     .summary-card strong { display:block; font-size:16px; margin:12px 0 6px; color:var(--blue); overflow-wrap:anywhere; }
     .summary-card small { color:var(--muted); font-size:11px; line-height:1.5; display:block; overflow-wrap:anywhere; }
     .summary-card small.object-identified { color:var(--green); font-weight:600; }
     .summary-card small.object-unwanted { color:var(--red); font-weight:600; }
-    .mission-bar { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:-8px 0 20px; padding:14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+    .mission-bar { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
     .mission-bar label { display:grid; gap:5px; color:var(--muted); font-size:11px; }
-    .mission-bar select { background:#09111d; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:8px; }
+    .mission-bar select { width:100%; min-width:0; background:#09111d; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:7px; font-size:12px; }
     .mission-bar small { color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
-    .mission-tags { display:grid; gap:5px; flex:1; min-width:150px; }
-    .log-panel { margin-top:22px; border:1px solid var(--line); border-radius:14px; background:var(--panel); overflow:hidden; }
-    .log-toolbar { padding:18px 20px; display:flex; justify-content:space-between; gap:12px; align-items:center; border-bottom:1px solid var(--line); }
-    .log-toolbar strong { font-size:13px; font-weight:600; } .log-toolbar span { color:var(--muted); font:11px monospace; margin-left:12px; }
+    .mission-bar .quiet-button { padding:8px; font-size:10px; }
+    .mission-tags { display:flex; flex-wrap:wrap; gap:5px 12px; grid-column:1 / -1; min-width:0; }
+    .speed-panel { padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+    .speed-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+    .speed-heading strong { font-size:12px; font-weight:600; }
+    .speed-heading .quiet-button { font-size:10px; padding:5px 7px; }
+    .speed-field { display:grid; grid-template-columns:1fr auto; align-items:center; gap:7px; margin-top:10px; color:var(--muted); font-size:11px; }
+    .speed-field output { color:var(--blue); font:600 12px monospace; }
+    .speed-field input { grid-column:1 / -1; width:100%; min-width:0; margin:0; height:18px; cursor:pointer; accent-color:var(--blue); }
+    .speed-scale { display:flex; justify-content:space-between; color:var(--muted); font:9px monospace; margin-top:3px; }
+    .speed-hint { margin:9px 0 0; color:var(--muted); font-size:10px; line-height:1.5; }
+    .publication-tools { display:grid; gap:8px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+    .publication-tools .primary { width:100%; font-size:12px; }
+    .publication-tools small { color:var(--muted); font-size:11px; line-height:1.5; overflow-wrap:anywhere; }
+    .log-panel { grid-area:logs; min-width:0; min-height:0; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:12px; background:var(--panel); overflow:hidden; }
+    .log-toolbar { padding:14px 12px; display:flex; flex-direction:column; gap:12px; align-items:stretch; border-bottom:1px solid var(--line); }
+    .log-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .log-heading-copy { display:grid; gap:5px; }
+    .log-toggle { flex-shrink:0; padding:5px 8px; }
+    .log-toggle-label { display:none; }
+    .log-panel[data-collapsed="true"] .log-toolbar { padding:5px; flex:1; }
+    .log-panel[data-collapsed="true"] .log-heading { height:100%; }
+    .log-panel[data-collapsed="true"] .log-toggle { align-self:stretch; width:100%; display:flex; flex-direction:column; align-items:center; gap:18px; padding:10px 4px; }
+    .log-panel[data-collapsed="true"] .log-toggle-label { display:block; writing-mode:vertical-rl; letter-spacing:1px; }
+    .log-toolbar strong { font-size:12px; font-weight:600; } .log-toolbar span { color:var(--muted); font:10px monospace; white-space:nowrap; }
     .log-actions { display:flex; gap:8px; }
-    .log-actions select { background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:7px; padding:7px; font-size:12px; }
-    .event-list { height:260px; overflow:auto; padding:6px 12px; }
+    .log-actions select { flex:1; min-width:0; background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:7px; padding:7px; font-size:11px; }
+    .log-actions .quiet-button { padding:7px 9px; font-size:11px; }
+    .event-list { flex:1; min-height:0; overflow:auto; padding:0 10px; scrollbar-width:thin; }
     .log-empty { padding:40px 20px; text-align:center; color:var(--muted); font-size:12px; }
-    .event { width:100%; display:grid; grid-template-columns:78px 118px 1fr 20px; gap:14px; align-items:center; padding:13px 9px; background:transparent; border:0; border-bottom:1px solid #202b3b; text-align:left; font-size:12px; }
+    .event { width:100%; display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; padding:13px 2px; background:transparent; border:0; border-bottom:1px solid #202b3b; text-align:left; font-size:11px; }
     .event:hover { background:#1a2533; } .event time { color:var(--muted); font:11px monospace; }
     .event-tag { border-radius:5px; padding:5px 7px; font:10px monospace; text-align:center; border:1px solid currentColor; color:var(--blue); background:#152438; }
     .event-tag[data-kind="warn"] { color:var(--amber); background:#302818; } .event-tag[data-kind="error"] { color:var(--red); background:#341d29; }
     .event-tag[data-state="BUSCA"] { color:#c4a0ff; background:#291e3f; } .event-tag[data-state="APROXIMACAO"] { color:var(--blue); }
     .event-tag[data-state="CAPTURA_MANUAL"] { color:var(--green); background:#16352c; } .event-tag[data-state="AGUARDANDO_PEGA"] { color:var(--amber); }
     .event-tag[data-state="SEGURO_ESPERA"] { color:#adbbc9; background:#25303b; }
-    .event-message { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .event-arrow { color:var(--muted); }
-    .footer { color:#65758a; font:10px monospace; margin-top:14px; display:flex; justify-content:space-between; gap:12px; }
+    .event-message { grid-column:1 / -1; overflow-wrap:anywhere; line-height:1.5; } .event-arrow { display:none; }
+    .footer { color:#65758a; font:10px monospace; margin-top:12px; display:flex; justify-content:space-between; gap:12px; }
     .modal-backdrop { position:fixed; inset:0; z-index:100; background:#02060dc9; display:grid; place-items:center; padding:24px; }
     .modal { width:min(740px,100%); max-height:85vh; overflow:auto; background:var(--panel); border:1px solid #34455f; border-radius:16px; box-shadow:0 25px 100px #0008; padding:24px; }
     .modal-header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:24px; } .modal-header h2 { font-size:18px; margin:0; }
@@ -110,8 +138,29 @@
     .field { display:grid; gap:8px; margin-bottom:18px; color:var(--muted); font-size:12px; }
     .field input,.field select { width:100%; background:#09111d; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:12px; }
     .primary { background:#264e79; color:#fff; border:1px solid #5089c2; border-radius:8px; padding:10px 16px; }
-    @media(max-width:1000px) { .topbar { padding:16px 20px; } main { padding:20px; } .workspace { grid-template-columns:minmax(0,1.3fr) minmax(280px,1fr); } .top-actions { gap:10px; } .camera { min-height:400px; } }
-    @media(max-width:760px) { .topbar { align-items:start; flex-direction:column; } .mode-bar { gap:6px; } .mode-button { padding:12px 8px; gap:0; justify-content:center; } .number,.mode-button small { display:none; } .mode-button strong { font-size:10px; letter-spacing:.3px; } .workspace { grid-template-columns:1fr; } .camera { min-height:0; aspect-ratio:16/10; } .control-pad { min-height:270px; } .event { grid-template-columns:60px 95px 1fr; gap:8px; font-size:11px; } .event-arrow { display:none; } .log-toolbar { align-items:start; flex-direction:column; } .metric-grid { grid-template-columns:1fr; } }
+    @media(max-width:1279px) {
+      .workspace { --logs-width:220px; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 260px var(--logs-width); }
+    }
+    @media(max-width:980px) {
+      .topbar { flex-wrap:wrap; gap:8px 16px; } .top-actions { gap:8px; }
+      .workspace { grid-template-columns:repeat(2,minmax(0,1fr)) var(--logs-width); grid-template-areas:"arena rover logs" "controls controls logs"; grid-template-rows:360px auto; min-height:0; height:auto; }
+      .control-panel { overflow:visible; } .control-pad { min-height:250px; }
+      .log-panel { max-height:1100px; } .log-toolbar { flex-direction:column; align-items:stretch; }
+      .event { grid-template-columns:1fr auto; gap:8px; } .event-message { grid-column:1 / -1; }
+    }
+    @media(max-width:600px) {
+      .topbar { padding:8px 12px; } .top-actions { width:100%; } .top-actions .quiet-button { padding:6px 8px; font-size:10px; } .status { font-size:10px; }
+      main { padding:12px; } .workspace { grid-template-columns:1fr; grid-template-areas:"rover" "arena" "controls" "logs"; grid-template-rows:auto; }
+      .workspace[data-camera-focus="rover"] { grid-template-areas:"rover" "controls" "logs"; }
+      .workspace[data-camera-focus="satellite"] { grid-template-areas:"arena" "controls" "logs"; }
+      .workspace[data-camera-focus="rover"] .camera-rover { grid-area:rover; }
+      .workspace[data-camera-focus="satellite"] .camera-arena { grid-area:arena; }
+      .camera { min-height:300px; aspect-ratio:4/3; } .log-panel { height:380px; } .metric-grid { grid-template-columns:1fr; }
+      .log-panel[data-collapsed="true"] { height:44px; }
+      .log-panel[data-collapsed="true"] .log-toggle { flex-direction:row; justify-content:center; padding:3px 8px; }
+      .log-panel[data-collapsed="true"] .log-toggle-label { writing-mode:horizontal-tb; }
+      .footer { flex-direction:column; gap:6px; line-height:1.5; }
+    }
     @media(prefers-reduced-motion:reduce) { * { transition:none !important; } }
   </style>
 </head>
@@ -126,42 +175,58 @@
     </div>
   </header>
   <main>
-    <nav class="mode-bar" aria-label="Modos do Rover">
-      <button class="mode-button" data-mode="SEGURO_ESPERA" aria-pressed="false" type="button"><span class="number">01</span><span><strong>ESPERA</strong><small>Rover em repouso</small></span></button>
-      <button class="mode-button" data-mode="BUSCA" aria-pressed="false" type="button"><span class="number">02</span><span><strong>BUSCA</strong><small>Preparar missão</small></span></button>
-      <button class="mode-button" data-mode="APROXIMACAO" aria-pressed="false" type="button"><span class="number">03</span><span><strong>APROXIMAÇÃO</strong><small>Integração futura</small></span></button>
-      <button class="mode-button" data-mode="CAPTURA_MANUAL" aria-pressed="false" type="button"><span class="number">04</span><span><strong>MANUAL</strong><small>Controle do operador</small></span></button>
-    </nav>
-    <div class="mission-bar" aria-label="Busca e identificação">
-      <label>Peça da próxima busca<select id="desiredArtifact"><option value="">Qualquer peça</option><option value="hiperboloide">Hiperboloide</option><option value="argola_pequena">Argola pequena</option><option value="argola_grande">Argola grande</option><option value="cilindro">Cilindro</option><option value="exotico">Exótico</option><option value="dados">Dados</option></select></label>
-      <div class="mission-tags"><small id="targetTag">AprilTag alvo: —</small><small id="visitedTags">Visitadas: —</small></div>
-      <button class="quiet-button" id="clearVisits" type="button" disabled>Limpar visitadas</button>
-      <button class="primary" id="publishArtifact" type="button" disabled>Publicar artefato</button>
-      <small id="publicationStatus" role="status">Identifique a peça na fase manual</small>
-    </div>
-    <section class="workspace" aria-label="Vídeo e controle">
-      <div class="camera">
+    <section class="workspace" id="workspace" data-logs-collapsed="false" data-camera-focus="" aria-label="Câmeras, controle e registro de operações">
+      <section class="camera camera-arena" aria-labelledby="arenaLabel">
+        <div class="camera-top">
+          <div class="camera-heading"><span aria-hidden="true">ARENA</span><strong id="arenaLabel">Visão Arena</strong></div>
+          <div class="camera-actions">
+            <button class="quiet-button camera-settings camera-expand" data-camera-focus="satellite" aria-pressed="false" aria-label="Ampliar câmera Arena" title="Ampliar câmera Arena na área esquerda" type="button">⤢</button>
+            <button class="quiet-button camera-settings" data-camera-settings="satellite" title="Configurar câmera da Arena" aria-label="Configurar câmera da Arena" type="button">⚙</button>
+          </div>
+        </div>
+        <div class="camera-stage">
+          <video id="arenaVideo" autoplay playsinline muted hidden></video>
+          <img id="arenaImage" alt="Imagem da câmera da Arena" hidden>
+          <iframe id="arenaFrame" title="Vídeo da câmera da Arena" allow="autoplay; fullscreen" hidden></iframe>
+          <div class="camera-empty" id="arenaEmpty"><span class="crosshair" aria-hidden="true">⌖</span><strong id="arenaEmptyTitle">Visão Arena</strong><p id="arenaEmptyMessage">Configure a câmera para receber o vídeo.</p></div>
+        </div>
+        <span class="camera-state" id="arenaStatus" role="status">Vídeo não conectado</span>
+      </section>
+      <section class="camera camera-rover" aria-labelledby="cameraLabel">
+        <div class="camera-top">
+          <div class="camera-heading"><span aria-hidden="true">ROVER</span><strong id="cameraLabel">Visão Rover</strong></div>
+          <div class="camera-actions">
+            <button class="quiet-button camera-settings camera-expand" data-camera-focus="rover" aria-pressed="false" aria-label="Ampliar câmera Rover" title="Ampliar câmera Rover na área esquerda" type="button">⤢</button>
+            <button class="quiet-button camera-settings" data-camera-settings="rover" title="Configurar câmera do Rover" aria-label="Configurar câmera do Rover" type="button">⚙</button>
+          </div>
+        </div>
         <div class="camera-stage">
           <video id="cameraVideo" autoplay playsinline muted hidden></video>
-          <img id="cameraImage" alt="Vídeo da câmera selecionada" hidden>
-          <iframe id="cameraFrame" title="Vídeo da câmera selecionada" allow="autoplay; fullscreen" hidden></iframe>
+          <img id="cameraImage" alt="Imagem da câmera do Rover" hidden>
+          <iframe id="cameraFrame" title="Vídeo da câmera do Rover" allow="autoplay; fullscreen" hidden></iframe>
           <canvas class="vision-overlay" id="visionOverlay" aria-hidden="true" hidden></canvas>
           <div class="camera-empty" id="cameraEmpty"><span class="crosshair" aria-hidden="true">⌖</span><strong id="cameraEmptyTitle">Visão Rover</strong><p id="cameraEmptyMessage">Configure a câmera para receber o vídeo.</p></div>
-        </div>
-        <div class="camera-top">
-          <div class="view-switch" aria-label="Câmera selecionada">
-            <button type="button" data-view="rover" aria-pressed="true">Visão Rover</button>
-            <button type="button" data-view="satellite" aria-pressed="false">Visão Satélite</button>
-          </div>
-          <button class="quiet-button camera-settings" id="cameraSettingsButton" title="Configurar câmera" aria-label="Configurar câmera" type="button">⚙</button>
         </div>
         <div class="vision-controls" id="visionControls">
           <button class="vision-toggle" id="visionToggle" type="button" role="switch" aria-checked="false" aria-describedby="visionReason" disabled>Identificação de peças</button>
           <p class="vision-reason" id="visionReason" role="status">Conectando à detecção…</p>
         </div>
         <span class="camera-state" id="cameraStatus" role="status">Vídeo não conectado</span>
-      </div>
-      <div class="control-panel">
+      </section>
+      <section class="control-panel" aria-label="Estados e controles do Rover">
+        <nav class="mode-bar" aria-label="Modos do Rover">
+          <button class="mode-button" data-mode="SEGURO_ESPERA" aria-pressed="false" type="button"><span class="number">01</span><span><strong>ESPERA</strong><small>Rover em repouso</small></span></button>
+          <button class="mode-button" data-mode="BUSCA" aria-pressed="false" type="button"><span class="number">02</span><span><strong>BUSCA</strong><small>Preparar missão</small></span></button>
+          <button class="mode-button" data-mode="APROXIMACAO" aria-pressed="false" type="button"><span class="number">03</span><span><strong>APROXIMAÇÃO</strong><small>Integração futura</small></span></button>
+          <button class="mode-button" data-mode="CAPTURA_MANUAL" aria-pressed="false" type="button"><span class="number">04</span><span><strong>MANUAL</strong><small>Controle do operador</small></span></button>
+        </nav>
+        <section class="speed-panel" aria-labelledby="speedTitle">
+          <div class="speed-heading"><strong id="speedTitle">Velocidade · <span id="speedTarget">Rover</span></strong><button class="quiet-button" id="missionSettingsButton" type="button" title="Configurar peça desejada e AprilTags">Busca ⚙</button></div>
+          <label class="speed-field" for="linearSpeed"><span>Linear</span><output id="linearSpeedValue" for="linearSpeed">40%</output><input id="linearSpeed" type="range" min="0" max="100" step="1" value="40" aria-describedby="speedHint"></label>
+          <label class="speed-field" for="angularSpeed"><span>Angular</span><output id="angularSpeedValue" for="angularSpeed">40%</output><input id="angularSpeed" type="range" min="0" max="100" step="1" value="40" aria-describedby="speedHint"></label>
+          <div class="speed-scale" aria-hidden="true"><span>0%</span><span>100%</span></div>
+          <p class="speed-hint" id="speedHint">Linear: avanço e ré · angular: giros.</p>
+        </section>
         <div class="control-pad" id="controlPad" data-locked="true" data-target="rover" aria-label="Controle manual bloqueado">
           <div class="control-tools">
             <button class="info-button" id="controlHelpButton" type="button" aria-label="Informações dos controles" title="Como controlar · cliques, WASD e setas">ⓘ</button>
@@ -179,19 +244,27 @@
             <button class="direction diagonal" data-action="RECUAR_DIREITA" aria-label="Dar ré em curva à direita" disabled type="button">↘</button>
           </div>
         </div>
-        <div class="summary">
-          <div class="summary-card"><span class="eyebrow">Estado atual</span><strong id="currentState">Aguardando</strong><small id="stateReason" role="status">Nenhum objeto identificado</small></div>
-          <div class="summary-card"><span class="eyebrow">Último ACK</span><strong id="lastAck">—</strong><small id="ackReason">Nenhum comando confirmado</small></div>
+        <div class="summary-card"><span class="eyebrow">Estado atual</span><strong id="currentState">Aguardando</strong><small id="stateReason" role="status">Nenhum objeto identificado</small></div>
+        <div class="publication-tools" aria-label="Publicação da peça identificada">
+          <button class="primary" id="publishArtifact" type="button" disabled>Publicar artefato</button>
+          <small id="publicationStatus" role="status">Identifique a peça na fase manual</small>
         </div>
-      </div>
-    </section>
-    <section class="log-panel" aria-label="Histórico de operações">
-      <div class="log-toolbar"><div><strong>Registro de operações</strong><span id="eventCount">0 eventos</span></div><div class="log-actions"><select id="logFilter" aria-label="Filtrar registros"><option value="all">Todos os eventos</option><option value="state">Estados</option><option value="warn">Avisos</option><option value="error">Erros</option><option value="ack">Confirmações</option></select><button class="quiet-button" id="clearLog" type="button">Limpar</button></div></div>
-      <div class="event-list" id="eventList"><div class="log-empty">Aguardando os primeiros eventos do Rover.</div></div>
+      </section>
+      <section class="log-panel" id="logPanel" data-collapsed="false" aria-label="Histórico de operações">
+        <div class="log-toolbar"><div class="log-heading"><div class="log-heading-copy" id="logHeadingCopy"><strong>Registro de operações</strong><span id="eventCount">0 eventos</span></div><button class="quiet-button log-toggle" id="logToggle" type="button" aria-expanded="true" aria-controls="logActions eventList" aria-label="Recolher registros para a direita" title="Recolher registros"><span id="logToggleIcon" aria-hidden="true">›</span><span class="log-toggle-label">Registros</span></button></div><div class="log-actions" id="logActions"><select id="logFilter" aria-label="Filtrar registros"><option value="all">Todos os eventos</option><option value="state">Estados</option><option value="warn">Avisos</option><option value="error">Erros</option><option value="ack">Confirmações</option></select><button class="quiet-button" id="clearLog" type="button">Limpar</button></div></div>
+        <div class="event-list" id="eventList"><div class="log-empty">Aguardando os primeiros eventos do Rover.</div></div>
+      </section>
     </section>
     <div class="footer"><span id="connectionAge">Aguardando comunicação</span><span id="executionLabel">Fonte de dados não confirmada</span></div>
   </main>
-  <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Como entrar no manual?</strong> Clique em MANUAL para solicitar parada e autorização ao Rover. A busca física e a aproximação serão integradas posteriormente; seus estados não movimentam o Rover nesta entrega. Durante BUSCA e APROXIMAÇÃO, o direcional permanece bloqueado.</p><p><strong>Identificação e publicação:</strong> escolha a peça da próxima busca no dropdown. Ao entrar no manual, a identificação liga automaticamente; o alternador no canto inferior esquerdo permite desligá-la. A última peça confirmada fica salva e é substituída quando outra peça é reconhecida. A peça confirmada aparece em verde como Desejada ou em vermelho como Indesejável. Publique pelo botão; se sair do manual com uma identificação confirmada ainda não publicada, a estação solicita o envio automaticamente.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> gira no próprio eixo à esquerda; <kbd>D</kbd> / <kbd>→</kbd> gira no próprio eixo à direita. Os ícones curvos representam esses giros. As quatro setas diagonais na tela fazem curvas para frente ou de ré; segure para mover e solte para parar.</p><p><strong>Controlar braço:</strong> use o alternador no canto superior direito. <kbd>W</kbd> / <kbd>↑</kbd> solicita subir; <kbd>S</kbd> / <kbd>↓</kbd> solicita descer; <kbd>A</kbd> / <kbd>←</kbd> e <kbd>D</kbd> / <kbd>→</kbd> solicitam deslocamento lateral do braço. Os comandos são identificados como manipulador e não acionam as rodas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação dos motores depende da habilitação explícita da tração USB e do firmware compatível no Mega; o padrão continua em simulação. O braço ainda depende de integração e calibração física, incluindo captura e soltura.</p></div></section></div>
+  <div class="modal-backdrop" id="missionSettingsModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="missionSettingsTitle" tabindex="-1"><div class="modal-header"><h2 id="missionSettingsTitle">Configuração da busca</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div>
+    <div class="mission-bar" aria-label="Configuração da busca">
+          <label>Peça da próxima busca<select id="desiredArtifact"><option value="">Qualquer peça</option><option value="hiperboloide">Hiperboloide</option><option value="argola_pequena">Argola pequena</option><option value="argola_grande">Argola grande</option><option value="cilindro">Cilindro</option><option value="exotico">Exótico</option><option value="dados">Dados</option></select></label>
+          <button class="quiet-button" id="clearVisits" type="button" disabled>Limpar visitadas</button>
+          <div class="mission-tags"><small id="targetTag">AprilTag alvo: —</small><small id="visitedTags">Visitadas: —</small></div>
+        </div>
+  </section></div>
+  <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Como entrar no manual?</strong> Clique em MANUAL para solicitar parada e autorização ao Rover. A busca física e a aproximação serão integradas posteriormente; seus estados não movimentam o Rover nesta entrega. Durante BUSCA e APROXIMAÇÃO, o direcional permanece bloqueado.</p><p><strong>Identificação e publicação:</strong> abra Busca ⚙ no cartão Velocidade para escolher a peça da próxima busca. Ao entrar no manual, a identificação liga automaticamente; o alternador no canto inferior esquerdo permite desligá-la. A última peça confirmada fica salva e é substituída quando outra peça é reconhecida. A peça confirmada aparece em verde como Desejada ou em vermelho como Indesejável. Publique pelo botão; se sair do manual com uma identificação confirmada ainda não publicada, a estação solicita o envio automaticamente.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> gira no próprio eixo à esquerda; <kbd>D</kbd> / <kbd>→</kbd> gira no próprio eixo à direita. Os ícones curvos representam esses giros. As quatro setas diagonais na tela fazem curvas para frente ou de ré; segure para mover e solte para parar.</p><p><strong>Controlar braço:</strong> use o alternador no canto superior direito. <kbd>W</kbd> / <kbd>↑</kbd> solicita subir; <kbd>S</kbd> / <kbd>↓</kbd> solicita descer; <kbd>A</kbd> / <kbd>←</kbd> e <kbd>D</kbd> / <kbd>→</kbd> solicitam deslocamento lateral do braço. Os comandos são identificados como manipulador e não acionam as rodas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação dos motores depende da habilitação explícita da tração USB e do firmware compatível no Mega; o padrão continua em simulação. O braço ainda depende de integração e calibração física, incluindo captura e soltura.</p></div></section></div>
   <div class="modal-backdrop" id="detailsModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="detailsTitle" tabindex="-1"><div class="modal-header"><h2 id="detailsTitle">Detalhes do evento</h2><button class="quiet-button" data-close type="button" aria-label="Fechar detalhes">Fechar ✕</button></div><pre id="eventDetails"></pre></section></div>
   <div class="modal-backdrop" id="telemetryModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="telemetryTitle" tabindex="-1"><div class="modal-header"><h2 id="telemetryTitle">Bateria e temperatura</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="metric-grid"><div class="metric-card"><span class="eyebrow">Bateria</span><div class="metric-value" id="batteryValue">— %</div><canvas id="batteryChart" width="560" height="180" aria-label="Histórico da bateria"></canvas><small id="batterySummary">Sem amostras</small></div><div class="metric-card"><span class="eyebrow">Temperatura</span><div class="metric-value" id="temperatureValue">— °C</div><canvas id="temperatureChart" width="560" height="180" aria-label="Histórico da temperatura"></canvas><small id="temperatureSummary">Sem amostras</small></div></div><p class="source-note" id="telemetrySource">Telemetria MQTT · aguardando dados</p></section></div>
   <div class="modal-backdrop" id="cameraModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="cameraTitle" tabindex="-1"><div class="modal-header"><h2 id="cameraTitle">Configurar câmera</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><form id="cameraForm"><label class="field">Transmissão<select id="cameraProtocol"><option value="mjpeg">MJPEG HTTP</option><option value="webrtc">WebRTC (WHEP)</option><option value="iframe">Player WebRTC</option></select></label><label class="field">Endereço do vídeo<input id="cameraUrl" type="url" placeholder="http://192.168.1.50:8080/?action=stream" required></label><button class="primary" type="submit">Conectar câmera</button><button class="quiet-button" id="disconnectCamera" type="button">Desconectar</button></form></section></div>
@@ -201,10 +274,44 @@
     const $ = id => document.getElementById(id);
     const labels = {SEGURO_ESPERA:'Espera',BUSCA:'Busca',APROXIMACAO:'Aproximação',AGUARDANDO_PEGA:'Aguardando captura',CAPTURA_MANUAL:'Manual',RETORNO:'Retorno',DEPOSITO:'Depósito'};
     const diagonalActions = new Set(['AVANCAR_ESQUERDA','AVANCAR_DIREITA','RECUAR_ESQUERDA','RECUAR_DIREITA']);
-    const state = {mode:null,online:false,ws:false,fresh:false,source:null,lastStatus:0,lastPacket:0,manualEnabled:false,target:'rover',authorizing:false,events:[],seen:new Set(),history:[],view:'rover',cameraGeneration:0,pc:null,cameraAbort:null,cameraDefaults:null,cameraHealthTimer:null,cameraHealthAbort:null,cameraRetry:null,cameraHealthy:false,managedCamera:false,latestStateTime:0};
+    const state = {mode:null,online:false,ws:false,fresh:false,source:null,lastStatus:0,lastPacket:0,manualEnabled:false,target:'rover',authorizing:false,events:[],seen:new Set(),history:[],cameraDefaults:null,latestStateTime:0};
+    const cameras = Object.fromEntries(['rover','satellite'].map(view=>[view,{generation:0,pc:null,abort:null,healthAbort:null,healthTimer:null,retry:null,healthy:false,managed:false,running:false,lastError:null}]));
+    let cameraDefaultsRequest=null,settingsView='rover';
+    const speedProfiles = {rover:{linear_speed_pct:40,angular_speed_pct:40},manipulator:{linear_speed_pct:40,angular_speed_pct:40}};
     const pending = new Map();
     const vision = {data:null,receivedAt:0,pending:false,revision:0,error:null};
+    const layout = {cameraFocus:null,logsCollapsed:false};
+    try{layout.logsCollapsed=localStorage.getItem('roboticrover_logs_collapsed')==='true';}catch{}
     let socket, activeModal, restoreFocus;
+    function updateLayout(){
+      $('workspace').dataset.cameraFocus=layout.cameraFocus||'';
+      $('workspace').dataset.logsCollapsed=String(layout.logsCollapsed);
+      $('logPanel').dataset.collapsed=String(layout.logsCollapsed);
+      for(const id of ['logHeadingCopy','logActions','eventList'])$(id).hidden=layout.logsCollapsed;
+      $('logToggle').setAttribute('aria-expanded',String(!layout.logsCollapsed));
+      const logLabel=layout.logsCollapsed?'Expandir registros':'Recolher registros para a direita';
+      $('logToggle').setAttribute('aria-label',logLabel);$('logToggle').title=logLabel;
+      $('logToggleIcon').textContent=layout.logsCollapsed?'‹':'›';
+      document.querySelectorAll('button[data-camera-focus]').forEach(button=>{
+        const expanded=layout.cameraFocus===button.dataset.cameraFocus;
+        const label=expanded?'Restaurar as duas câmeras':'Ampliar câmera '+(button.dataset.cameraFocus==='rover'?'Rover':'Arena')+' na área esquerda';
+        button.setAttribute('aria-pressed',String(expanded));button.setAttribute('aria-label',label);button.title=label;
+        button.textContent=expanded?'⤡':'⤢';
+      });
+      drawVision();
+    }
+    $('logToggle').addEventListener('click',()=>{
+      layout.logsCollapsed=!layout.logsCollapsed;
+      try{localStorage.setItem('roboticrover_logs_collapsed',String(layout.logsCollapsed));}catch{}
+      updateLayout();
+    });
+    document.querySelectorAll('button[data-camera-focus]').forEach(button=>button.addEventListener('click',()=>{
+      layout.cameraFocus=layout.cameraFocus===button.dataset.cameraFocus?null:button.dataset.cameraFocus;
+      updateLayout();
+    }));
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&!activeModal&&layout.cameraFocus){layout.cameraFocus=null;updateLayout();}
+    });
     function showModal(id) { if(held)stop(false); if(activeModal) closeModal(); restoreFocus=document.activeElement; activeModal=$(id); activeModal.hidden=false; activeModal.querySelector('[role="dialog"]').focus(); }
     function closeModal() { if(!activeModal)return; activeModal.hidden=true; activeModal=null; if(restoreFocus)restoreFocus.focus(); }
     document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeModal));
@@ -244,6 +351,7 @@
       if(held&&!manualAllowed()&&!state.authorizing)releaseHeld(false);
       const allowed=manualAllowed();$('controlPad').dataset.locked=String(!allowed);$('controlPad').setAttribute('aria-label',allowed?'Controle manual habilitado':'Controle manual bloqueado');
       $('controlPad').dataset.target=state.target;
+      updateSpeeds();
       document.querySelectorAll('[data-action]').forEach(b=>{
         const arm=state.target==='manipulator',hidden=arm&&diagonalActions.has(b.dataset.action);
         b.disabled=!allowed||hidden;b.setAttribute('aria-hidden',String(hidden));
@@ -257,12 +365,36 @@
       document.querySelectorAll('[data-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.mode===state.mode||(b.dataset.mode==='CAPTURA_MANUAL'&&state.mode==='AGUARDANDO_PEGA')));b.disabled=b.dataset.mode==='APROXIMACAO'||(b.dataset.mode==='CAPTURA_MANUAL'?(!connected()||controlBusy||state.authorizing):(b.dataset.mode!=='SEGURO_ESPERA'&&!connected()));});
       updateVision();
     }
+    function updateSpeeds(){
+      const speeds=speedProfiles[state.target],arm=state.target==='manipulator';
+      $('speedTarget').textContent=arm?'Braço':'Rover';
+      for(const [prefix,key] of [['linear','linear_speed_pct'],['angular','angular_speed_pct']]){
+        $(prefix+'Speed').value=speeds[key];$(prefix+'SpeedValue').textContent=speeds[key]+'%';
+        $(prefix+'Speed').setAttribute('aria-valuetext',speeds[key]+'%');
+        $(prefix+'Speed').setAttribute('aria-label','Velocidade '+prefix+' do '+(arm?'braço':'Rover'));
+      }
+      $('speedHint').textContent=arm?'Linear: subir e descer · angular: movimento lateral.':'Linear: avanço e ré · angular: giros.';
+    }
+    function movementAtZero(action,target){
+      const speeds=speedProfiles[target];
+      if(target==='manipulator')return speeds[['AVANCAR','RECUAR','SUBIR','DESCER'].includes(action)?'linear_speed_pct':'angular_speed_pct']===0;
+      if(diagonalActions.has(action))return speeds.linear_speed_pct===0&&speeds.angular_speed_pct===0;
+      return speeds[['AVANCAR','RECUAR'].includes(action)?'linear_speed_pct':'angular_speed_pct']===0;
+    }
+    for(const [prefix,key] of [['linear','linear_speed_pct'],['angular','angular_speed_pct']]){
+      $(prefix+'Speed').addEventListener('input',()=>{
+        speedProfiles[state.target][key]=Number($(prefix+'Speed').value);updateSpeeds();
+        if(held&&movementAtZero(held.action,state.target))stop(false);
+      });
+    }
+    $('missionSettingsButton').addEventListener('click',()=>showModal('missionSettingsModal'));
     function uuid(){if(window.crypto&&window.crypto.randomUUID)return window.crypto.randomUUID();return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const a=new Uint8Array(1);window.crypto.getRandomValues(a);const r=a[0]&15;return(c==='x'?r:(r&3)|8).toString(16);});}
     function command(body){
       const id=uuid();
       return new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Sem ACK do Rover dentro do prazo.'));},6000);pending.set(id,{resolve,reject,timer});
-        const packet={...body,command_id:id};
+        const speeds=body.kind==='manual'?speedProfiles[body.target||state.target]:{};
+        const packet={...speeds,...body,command_id:id};
         if(socket&&socket.readyState===WebSocket.OPEN){socket.send(JSON.stringify(packet));return;}
         fetch('/api/rover/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(packet)}).then(r=>{if(!r.ok)throw Error('Estação recusou o comando: HTTP '+r.status);}).catch(error=>{const p=pending.get(id);if(p){clearTimeout(p.timer);pending.delete(id);reject(error);}});
       });
@@ -305,8 +437,9 @@
     async function move(action){
       if(!manualAllowed())return;if(action==='PARAR'){stop(false);return;}if(controlBusy)return;
       if(state.target==='manipulator'&&diagonalActions.has(action))return;
-      controlBusy=true;const generation=controlGeneration;
       const target=state.target;
+      if(movementAtZero(action,target)){stop(false);return;}
+      controlBusy=true;const generation=controlGeneration;
       try{if(state.mode!=='CAPTURA_MANUAL'){await command({kind:'mode',mode:'CAPTURA_MANUAL',operator_override:state.mode==='SEGURO_ESPERA'});if(generation!==controlGeneration)return;}
         if(!connected()||state.mode!=='CAPTURA_MANUAL')return;
         const mapped=target==='manipulator'?({AVANCAR:'SUBIR',RECUAR:'DESCER'}[action]||action):action;
@@ -332,7 +465,7 @@
           $('currentState').textContent=labels[d.state]||d.state;$('currentState').title=d.reason||(d.hardware_actuation===false?'Validação sem atuação física':'Estado recebido');}
         addEvent(packet,'state',(labels[d.previous_state]||d.previous_state||'Início')+' → '+(labels[d.state]||d.state));
       }else if(packet.type==='ack'){
-        $('lastAck').textContent=d.accepted?(d.execution==='mega_accepted'?'Mega aceitou':'Aceito'):'Rejeitado';$('lastAck').style.color=d.accepted?'var(--green)':'var(--red)';const targetLabel=d.control_target==='manipulator'?'Braço':'Rover';$('ackReason').textContent=targetLabel+' · '+d.reason+(d.duplicate?' · duplicata':'');
+        const targetLabel=d.control_target==='manipulator'?'Braço':'Rover';
         addEvent(packet,'ack',(d.accepted?'Comando aceito':'Comando rejeitado')+' · '+targetLabel+' · '+d.reason,d.accepted?'info':'warn');
         if(!historical){const request=pending.get(d.command_id);if(request){clearTimeout(request.timer);pending.delete(d.command_id);d.accepted?request.resolve(d):request.reject(new Error(d.reason));}}
       }else if(packet.type==='telemetry'){
@@ -348,8 +481,8 @@
     function invalidateVision(){vision.revision++;if(vision.data)vision.data.result=null;drawVision();}
     function visionAllowed(){return connected()&&state.manualEnabled&&['CAPTURA_MANUAL','AGUARDANDO_PEGA','SEGURO_ESPERA'].includes(state.mode);}
     function visionCameraMatches(){
-      if(state.view!=='rover'||!vision.data)return false;
-      const config=cameraConfig();
+      if(!vision.data)return false;
+      const config=cameraConfig('rover');
       return !config.disabled&&['whep','webrtc'].includes(config.protocol)&&config.url===vision.data.camera_url;
     }
     function objectName(label){
@@ -399,7 +532,6 @@
     $('publishArtifact').addEventListener('click',()=>missionAction({action:'publish'}));
     $('clearVisits').addEventListener('click',()=>missionAction({action:'clear_visits'}));
     function updateVision(){
-      $('visionControls').hidden=state.view!=='rover';
       const data=vision.data,fresh=data&&performance.now()-vision.receivedAt<2500;
       const button=$('visionToggle');
       button.setAttribute('aria-checked',String(Boolean(data?.enabled)));
@@ -408,7 +540,7 @@
       let reason=vision.error||data?.reason||'Conectando à detecção…';
       if(vision.pending)reason='Atualizando detecção…';
       else if(data&&!visionAllowed())reason='Identificação disponível na fase manual';
-      else if(data&&!visionCameraMatches()&&state.view==='rover')reason='Selecione o vídeo WebRTC local do Rover';
+      else if(data&&!visionCameraMatches())reason='Configure o vídeo WebRTC local do Rover';
       else if(data&&!fresh)reason='Detecção sem atualização';
       $('visionReason').textContent=reason;
       updateDetectedObject();
@@ -419,7 +551,7 @@
       const canvas=$('visionOverlay'),video=$('cameraVideo'),data=vision.data,result=data?.result;
       const age=result?result.age_ms+performance.now()-vision.receivedAt:Infinity;
       const visible=visionAllowed()&&data?.active&&connected()&&visionCameraMatches()&&!vision.pending&&data?.mode===state.mode&&data?.source===state.source&&
-        result&&age<1500&&!video.hidden&&video.readyState>=2&&state.pc?.connectionState==='connected'&&video.videoWidth>0;
+        result&&age<1500&&!video.hidden&&video.readyState>=2&&cameras.rover.pc?.connectionState==='connected'&&video.videoWidth>0;
       canvas.hidden=!visible;
       if(!visible)return;
       const width=video.clientWidth,height=video.clientHeight,ratio=Math.min(window.devicePixelRatio||1,2);
@@ -472,38 +604,142 @@
     });
     window.addEventListener('resize',drawVision);
     setInterval(drawVision,100);
-    function cameraLabel(){return state.view==='rover'?'Visão Rover':state.cameraDefaults?.satellite?.label||'Visão Satélite';}
-    function cameraConfig(){try{const saved=JSON.parse(localStorage.getItem('roboticrover_camera_'+state.view));return saved!==null?saved:(state.cameraDefaults?.[state.view]||{});}catch{return state.cameraDefaults?.[state.view]||{};}}
-    function cameraStatus(text,online=false){$('cameraStatus').textContent=text;$('cameraStatus').style.color=online?'var(--green)':'var(--muted)';}
-    function stopCamera(){state.cameraGeneration++;clearTimeout(state.cameraHealthTimer);clearTimeout(state.cameraRetry);if(state.cameraHealthAbort)state.cameraHealthAbort.abort();state.cameraHealthAbort=null;state.cameraHealthy=false;state.managedCamera=false;if(state.cameraAbort)state.cameraAbort.abort();state.cameraAbort=null;if(state.pc)state.pc.close();state.pc=null;$('cameraVideo').srcObject=null;for(const id of ['cameraVideo','cameraImage','cameraFrame']){const el=$(id);el.hidden=true;el.removeAttribute('src');}$('cameraEmpty').hidden=false;cameraStatus('Vídeo não conectado');invalidateVision();updateVision();}
-    async function checkCameraHealth(config,generation){
-      if(generation!==state.cameraGeneration)return;
-      const abort=new AbortController();state.cameraHealthAbort=abort;const timeout=setTimeout(()=>abort.abort(),2000);
-      try{const response=await fetch(config.health_url,{cache:'no-store',signal:abort.signal});const health=await response.json();if(generation!==state.cameraGeneration)return;
+    function cameraElement(view,part){return $((view==='rover'?'camera':'arena')+part);}
+    function cameraLabel(view){return view==='rover'?'Visão Rover':state.cameraDefaults?.satellite?.label||'Visão Arena';}
+    function cameraConfig(view){
+      try{const saved=JSON.parse(localStorage.getItem('roboticrover_camera_'+view));return saved!==null?saved:(state.cameraDefaults?.[view]||{});}
+      catch{return state.cameraDefaults?.[view]||{};}
+    }
+    function cameraStatus(view,text,online=false){const node=cameraElement(view,'Status');node.textContent=text;node.style.color=online?'var(--green)':'var(--muted)';}
+    function stopCamera(view){
+      const camera=cameras[view];camera.generation++;camera.running=false;
+      clearTimeout(camera.healthTimer);clearTimeout(camera.retry);
+      camera.healthAbort?.abort();camera.healthAbort=null;camera.abort?.abort();camera.abort=null;
+      camera.healthy=false;camera.managed=false;
+      if(camera.pc){camera.pc.ontrack=null;camera.pc.onconnectionstatechange=null;camera.pc.close();camera.pc=null;}
+      cameraElement(view,'Video').srcObject=null;
+      for(const part of ['Video','Image','Frame']){const node=cameraElement(view,part);node.hidden=true;node.removeAttribute('src');}
+      cameraElement(view,'Empty').hidden=false;cameraStatus(view,'Vídeo não conectado');
+      if(view==='rover'){invalidateVision();updateVision();}
+    }
+    function retryCamera(view,generation,delay=2500){
+      const camera=cameras[view];clearTimeout(camera.retry);
+      camera.retry=setTimeout(()=>{if(generation===camera.generation)loadCamera(view);},delay);
+    }
+    async function loadCameraDefaults(){
+      if(state.cameraDefaults!==null)return;
+      if(!cameraDefaultsRequest){
+        cameraDefaultsRequest=(async()=>{
+          const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),3000);
+          try{const response=await fetch('/api/rover/cameras',{cache:'no-store',signal:abort.signal});if(!response.ok)throw Error('Configuração das câmeras: HTTP '+response.status);state.cameraDefaults=await response.json();}
+          finally{clearTimeout(timeout);}
+        })().finally(()=>{cameraDefaultsRequest=null;});
+      }
+      await cameraDefaultsRequest;
+    }
+    async function checkCameraHealth(view,config,generation){
+      const camera=cameras[view];if(generation!==camera.generation)return;
+      const abort=new AbortController();camera.healthAbort=abort;const timeout=setTimeout(()=>abort.abort(),2000);
+      try{
+        const response=await fetch(config.health_url,{cache:'no-store',signal:abort.signal}),health=await response.json();if(generation!==camera.generation)return;
         if(!response.ok||!health.online||!Number.isFinite(health.frame_age_ms)||health.frame_age_ms>2000)throw Error(health.error||'Quadro antigo');
-        if(!$('cameraImage').getAttribute('src'))$('cameraImage').src=config.url;
-        $('cameraImage').hidden=false;$('cameraEmpty').hidden=true;
-        cameraStatus('AO VIVO · '+health.width+'×'+health.height+' · '+Number(health.fps).toFixed(1)+' FPS',true);
-        if(!state.cameraHealthy)localEvent('Vídeo da '+cameraLabel()+' conectado.','info',{frame_id:health.frame_id,timestamp_source:health.timestamp_source});
-        state.cameraHealthy=true;
-      }catch(error){if(generation!==state.cameraGeneration)return;if(state.cameraHealthy)localEvent('Câmera indisponível; aguardando novos quadros.','warn');state.cameraHealthy=false;$('cameraImage').hidden=true;$('cameraImage').removeAttribute('src');$('cameraEmpty').hidden=false;$('cameraEmptyMessage').textContent='Câmera indisponível. Tentando reconectar…';cameraStatus('SEM VÍDEO · reconectando');}
-      finally{clearTimeout(timeout);if(generation===state.cameraGeneration)state.cameraHealthTimer=setTimeout(()=>checkCameraHealth(config,generation),1500);}
+        const image=cameraElement(view,'Image');if(!image.getAttribute('src'))image.src=config.url;
+        image.hidden=false;cameraElement(view,'Empty').hidden=true;
+        cameraStatus(view,'AO VIVO · '+health.width+'×'+health.height+' · '+Number(health.fps).toFixed(1)+' FPS',true);
+        if(!camera.healthy)localEvent(cameraLabel(view)+' conectada.','info',{frame_id:health.frame_id,timestamp_source:health.timestamp_source});
+        camera.healthy=true;camera.lastError=null;
+      }catch(error){
+        if(generation!==camera.generation)return;
+        if(camera.healthy)localEvent(cameraLabel(view)+' indisponível; aguardando novos quadros.','warn');
+        camera.healthy=false;cameraElement(view,'Image').hidden=true;cameraElement(view,'Image').removeAttribute('src');
+        cameraElement(view,'Empty').hidden=false;cameraElement(view,'EmptyMessage').textContent='Câmera indisponível. Tentando reconectar…';cameraStatus(view,'SEM VÍDEO · reconectando');
+      }finally{clearTimeout(timeout);if(generation===camera.generation)camera.healthTimer=setTimeout(()=>checkCameraHealth(view,config,generation),1500);}
     }
-    async function loadCamera(){stopCamera();const generation=state.cameraGeneration;$('cameraEmptyTitle').textContent=cameraLabel();$('cameraEmptyMessage').textContent='Configure a câmera para receber o vídeo.';
-      if(state.cameraDefaults===null){try{const response=await fetch('/api/rover/cameras',{cache:'no-store'});state.cameraDefaults=response.ok?await response.json():{};}catch{state.cameraDefaults={};}}
-      if(generation!==state.cameraGeneration)return;document.querySelector('[data-view="satellite"]').textContent=state.cameraDefaults?.satellite?.label||'Visão Satélite';$('cameraEmptyTitle').textContent=cameraLabel();const config=cameraConfig();if(!config.url||config.disabled)return;cameraStatus('Conectando vídeo…');
-      try{if(config.protocol==='mjpeg'){state.managedCamera=Boolean(config.health_url);if(config.health_url){checkCameraHealth(config,generation);}else{$('cameraImage').src=config.url;$('cameraImage').hidden=false;}return;}if(config.protocol==='iframe'){$('cameraFrame').src=config.url;$('cameraFrame').hidden=false;$('cameraEmpty').hidden=true;cameraStatus('PLAYER EXTERNO');return;}
-        const pc=new RTCPeerConnection();state.pc=pc;pc.addTransceiver('video',{direction:'recvonly'});pc.ontrack=e=>{if(generation!==state.cameraGeneration)return;$('cameraVideo').srcObject=e.streams[0]||new MediaStream([e.track]);$('cameraVideo').hidden=false;$('cameraEmpty').hidden=true;cameraStatus('VÍDEO WEBRTC',true);};
-        pc.onconnectionstatechange=()=>{if(generation!==state.cameraGeneration)return;if(pc.connectionState==='connected'){clearTimeout(state.cameraRetry);return;}if(['disconnected','failed'].includes(pc.connectionState)){clearTimeout(state.cameraRetry);$('cameraVideo').hidden=true;$('cameraEmpty').hidden=false;$('cameraEmptyMessage').textContent='Conexão de vídeo interrompida. Reconectando…';cameraStatus('SEM VÍDEO · reconectando');state.cameraRetry=setTimeout(()=>{if(generation===state.cameraGeneration)loadCamera();},1500);}};
-        await pc.setLocalDescription(await pc.createOffer());await new Promise(resolve=>{if(pc.iceGatheringState==='complete'){resolve();return;}const timer=setTimeout(done,2000);function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',changed);resolve();}function changed(){if(pc.iceGatheringState==='complete')done();}pc.addEventListener('icegatheringstatechange',changed);});if(generation!==state.cameraGeneration)return;
-        state.cameraAbort=new AbortController();const response=await fetch(config.url,{method:'POST',headers:{'Content-Type':'application/sdp'},body:pc.localDescription.sdp,signal:state.cameraAbort.signal});if(!response.ok)throw Error('HTTP '+response.status);const answer=await response.text();if(generation!==state.cameraGeneration)return;await pc.setRemoteDescription({type:'answer',sdp:answer});
-      }catch(error){if(generation!==state.cameraGeneration)return;stopCamera();$('cameraEmptyMessage').textContent='Falha ao abrir o vídeo. Verifique a configuração.';localEvent('Falha na câmera: '+error.message,'error');}
+    async function loadCamera(view){
+      stopCamera(view);const camera=cameras[view],generation=camera.generation;
+      cameraElement(view,'EmptyTitle').textContent=cameraLabel(view);
+      cameraElement(view,'EmptyMessage').textContent='Configure a câmera para receber o vídeo.';
+      try{
+        await loadCameraDefaults();if(generation!==camera.generation)return;
+        cameraElement(view,'Label').textContent=cameraLabel(view);cameraElement(view,'EmptyTitle').textContent=cameraLabel(view);
+        const config=cameraConfig(view);
+        if(config.disabled){cameraElement(view,'EmptyMessage').textContent='Câmera desconectada. Use a engrenagem para conectar.';return;}
+        if(!config.url){cameraElement(view,'EmptyMessage').textContent=view==='satellite'?'Aguardando a câmera da Arena. Configure o endereço ou inicie em modo competição.':'Configure a câmera para receber o vídeo.';return;}
+        camera.running=true;cameraStatus(view,'Conectando vídeo…');
+        if(config.protocol==='mjpeg'){
+          camera.managed=Boolean(config.health_url);
+          if(camera.managed){checkCameraHealth(view,config,generation);}else{cameraElement(view,'Image').src=config.url;cameraElement(view,'Image').hidden=false;}
+          return;
+        }
+        if(config.protocol==='iframe'){
+          cameraElement(view,'Frame').src=config.url;cameraElement(view,'Frame').hidden=false;cameraElement(view,'Empty').hidden=true;cameraStatus(view,'PLAYER EXTERNO');return;
+        }
+        const pc=new RTCPeerConnection();camera.pc=pc;pc.addTransceiver('video',{direction:'recvonly'});
+        pc.ontrack=e=>{
+          if(generation!==camera.generation)return;
+          const video=cameraElement(view,'Video');video.srcObject=e.streams[0]||new MediaStream([e.track]);video.hidden=false;
+          cameraElement(view,'Empty').hidden=true;cameraStatus(view,'VÍDEO WEBRTC',true);camera.lastError=null;
+        };
+        pc.onconnectionstatechange=()=>{
+          if(generation!==camera.generation)return;
+          if(pc.connectionState==='connected'){clearTimeout(camera.retry);camera.lastError=null;cameraElement(view,'Video').hidden=false;cameraElement(view,'Empty').hidden=true;cameraStatus(view,'VÍDEO WEBRTC',true);return;}
+          if(['disconnected','failed'].includes(pc.connectionState)){
+            cameraElement(view,'Video').hidden=true;cameraElement(view,'Empty').hidden=false;
+            cameraElement(view,'EmptyMessage').textContent='Conexão de vídeo interrompida. Reconectando…';cameraStatus(view,'SEM VÍDEO · reconectando');retryCamera(view,generation,1500);
+          }
+        };
+        await pc.setLocalDescription(await pc.createOffer());
+        await new Promise(resolve=>{
+          if(pc.iceGatheringState==='complete'){resolve();return;}
+          const timer=setTimeout(done,2000);
+          function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',changed);resolve();}
+          function changed(){if(pc.iceGatheringState==='complete')done();}
+          pc.addEventListener('icegatheringstatechange',changed);
+        });
+        if(generation!==camera.generation)return;
+        const abort=new AbortController();camera.abort=abort;const timeout=setTimeout(()=>abort.abort(),8000);
+        let answer;
+        try{const response=await fetch(config.url,{method:'POST',headers:{'Content-Type':'application/sdp'},body:pc.localDescription.sdp,signal:abort.signal});if(!response.ok)throw Error('HTTP '+response.status);answer=await response.text();}
+        finally{clearTimeout(timeout);}
+        if(generation!==camera.generation)return;
+        await pc.setRemoteDescription({type:'answer',sdp:answer});
+      }catch(error){
+        if(generation!==camera.generation)return;
+        stopCamera(view);cameraElement(view,'EmptyMessage').textContent='Falha ao abrir o vídeo. Verifique a configuração. Tentando reconectar…';cameraStatus(view,'SEM VÍDEO · reconectando');
+        if(camera.lastError!==error.message)localEvent('Falha na '+cameraLabel(view)+': '+error.message,'error');
+        camera.lastError=error.message;retryCamera(view,camera.generation,3500);
+      }
     }
-    $('cameraImage').addEventListener('load',()=>{if(!state.managedCamera){$('cameraEmpty').hidden=true;cameraStatus('VÍDEO MJPEG',true);}});$('cameraImage').addEventListener('error',()=>{$('cameraImage').hidden=true;$('cameraEmpty').hidden=false;$('cameraEmptyMessage').textContent='Vídeo indisponível. Tentando reconectar…';cameraStatus('SEM VÍDEO · reconectando');if(!state.managedCamera){const generation=state.cameraGeneration;clearTimeout(state.cameraRetry);state.cameraRetry=setTimeout(()=>{if(generation===state.cameraGeneration)loadCamera();},2000);}});
-    document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{state.view=b.dataset.view;document.querySelectorAll('[data-view]').forEach(v=>v.setAttribute('aria-pressed',String(v===b)));loadCamera();}));
-    $('cameraSettingsButton').addEventListener('click',()=>{const config=cameraConfig();$('cameraTitle').textContent='Configurar '+cameraLabel();$('cameraProtocol').value=config.protocol==='whep'?'webrtc':config.protocol||'mjpeg';$('cameraUrl').value=config.url||'';showModal('cameraModal');});
-    $('cameraForm').addEventListener('submit',e=>{e.preventDefault();const url=new URL($('cameraUrl').value);if(!['http:','https:'].includes(url.protocol)){localEvent('A URL da câmera deve usar HTTP ou HTTPS.','error');return;}const defaults=state.cameraDefaults?.[state.view];const health_url=defaults?.url===url.href?defaults.health_url:undefined;try{localStorage.setItem('roboticrover_camera_'+state.view,JSON.stringify({protocol:$('cameraProtocol').value,url:url.href,health_url}));}catch(error){reportError(error);return;}closeModal();loadCamera();});
-    $('disconnectCamera').addEventListener('click',()=>{try{localStorage.setItem('roboticrover_camera_'+state.view,JSON.stringify({disabled:true}));}catch{}stopCamera();closeModal();});
+    for(const view of Object.keys(cameras)){
+      cameraElement(view,'Image').addEventListener('load',()=>{
+        const camera=cameras[view];if(!camera.running||camera.managed)return;
+        cameraElement(view,'Empty').hidden=true;cameraElement(view,'Image').hidden=false;cameraStatus(view,'VÍDEO MJPEG',true);camera.lastError=null;
+      });
+      cameraElement(view,'Image').addEventListener('error',()=>{
+        const camera=cameras[view];if(!camera.running)return;
+        cameraElement(view,'Image').hidden=true;cameraElement(view,'Empty').hidden=false;
+        cameraElement(view,'EmptyMessage').textContent='Vídeo indisponível. Tentando reconectar…';cameraStatus(view,'SEM VÍDEO · reconectando');
+        if(!camera.managed)retryCamera(view,camera.generation);
+      });
+    }
+    document.querySelectorAll('[data-camera-settings]').forEach(button=>button.addEventListener('click',()=>{
+      settingsView=button.dataset.cameraSettings;const config=cameraConfig(settingsView);
+      $('cameraTitle').textContent='Configurar '+cameraLabel(settingsView);$('cameraProtocol').value=config.protocol==='whep'?'webrtc':config.protocol||'mjpeg';$('cameraUrl').value=config.url||'';showModal('cameraModal');
+    }));
+    $('cameraForm').addEventListener('submit',e=>{
+      e.preventDefault();const view=settingsView,url=new URL($('cameraUrl').value);
+      if(!['http:','https:'].includes(url.protocol)){localEvent('A URL da câmera deve usar HTTP ou HTTPS.','error');return;}
+      const defaults=state.cameraDefaults?.[view],health_url=defaults?.url===url.href?defaults.health_url:undefined;
+      try{localStorage.setItem('roboticrover_camera_'+view,JSON.stringify({protocol:$('cameraProtocol').value,url:url.href,health_url}));}
+      catch(error){reportError(error);return;}
+      closeModal();loadCamera(view);
+    });
+    $('disconnectCamera').addEventListener('click',()=>{
+      const view=settingsView;
+      try{localStorage.setItem('roboticrover_camera_'+view,JSON.stringify({disabled:true}));}
+      catch(error){reportError(error);return;}
+      stopCamera(view);cameraElement(view,'EmptyMessage').textContent='Câmera desconectada. Use a engrenagem para conectar.';closeModal();
+    });
     $('telemetryButton').addEventListener('click',()=>{showModal('telemetryModal');renderTelemetry();});$('logFilter').addEventListener('change',renderLog);$('clearLog').addEventListener('click',()=>{state.events=[];state.seen.clear();renderLog();});
     document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>selectMode(b.dataset.mode)));
     document.querySelectorAll('[data-action]').forEach(b=>{
@@ -521,7 +757,7 @@
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&(held||state.mode==='CAPTURA_MANUAL'))stop();});
     window.addEventListener('beforeunload',()=>{if(state.mode==='CAPTURA_MANUAL')navigator.sendBeacon('/api/rover/command',new Blob([JSON.stringify({kind:'manual',action:'PARAR'})],{type:'application/json'}));});
     setInterval(()=>{const age=state.lastPacket?Date.now()-state.lastPacket:Infinity;state.fresh=state.online&&age<7000;if(!state.fresh)state.manualEnabled=false;$('connectionAge').textContent=Number.isFinite(age)?'Último pacote há '+(age/1000).toFixed(1)+' s':'Aguardando comunicação';updateControls();},500);
-    updateControls();connect();loadCamera();pollVision();
+    updateLayout();updateControls();connect();for(const view of Object.keys(cameras))loadCamera(view);pollVision();
   })();
   </script>
 </body>

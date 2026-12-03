@@ -113,7 +113,7 @@ Resumo consolidado do que já está implementado no repositório (detalhes e his
 ### Dashboard do Operador (`apps/station/node-red/`)
 - **Interface Web moderna servida pelo próprio Node-RED** em `http://127.0.0.1:1880/dashboard`, comunicando em tempo real via WebSocket (`/ws/rover`) e API REST (`/api/rover/snapshot`, `/api/rover/command`, `/api/rover/vision`).
 - **Intertravamentos de segurança na UI:** botões direcionais e atalhos `WASD`/setas ficam bloqueados no modo automático; **Espaço** executa parada forçada (`take_control: true`); alternador **Pilotar Rover / Controlar Braço** para as rodas antes da troca; controle *hold-to-run* envia `PARAR` ao soltar tecla, perder foco ou abrir popup.
-- **Duas visões de câmera configuráveis:** **Visão Rover** (WebRTC/WHEP, player WebRTC ou MJPEG) e **Visão Arena/Satélite**, além de log unificado com filtros e gráficos de bateria/temperatura sob demanda.
+- **Duas câmeras simultâneas e configuráveis:** **Visão Arena** à esquerda e **Visão Rover** (WebRTC/WHEP, player WebRTC ou MJPEG) ao lado, cada uma com conexão e configuração independentes. Estados, controles e peça identificada ficam juntos; logs com filtros ocupam a lateral direita em telas largas. Gráficos de bateria/temperatura ficam disponíveis sob demanda.
 - **Painel de missão e identificação de peças:** dropdown para escolher a peça desejada da próxima busca, controle liga/desliga do YOLO no manual, indicador visual verde **(Desejada)** / vermelho **(Indesejável)**, botão **Publicar artefato** e visualização de **AprilTag alvo / Visitadas** com botão de limpeza.
 
 ### Vídeo e Visão Computacional
@@ -298,10 +298,10 @@ Consulte [docs/PI3_MQTT.md](docs/PI3_MQTT.md) e [docs/PI3_CAMERA.md](docs/PI3_CA
 ### 8.2. Fluxo de Operação na Dashboard
 
 1. **Verifique o topo:** conexão WebSocket ativa, Rover `ONLINE` e stream da **Visão Rover** ativo.
-2. **Prepare a missão:** escolha a **Peça da próxima busca** no dropdown (ou *Qualquer peça*) e clique em **BUSCA**.
+2. **Prepare a missão:** abra **Busca ⚙** no cartão **Velocidade**, escolha a **Peça da próxima busca** no dropdown (ou *Qualquer peça*) e clique em **BUSCA**.
 3. **Entrada em modo manual:** clique em **MANUAL** ou pressione **Espaço** (solicita `PARAR` com `take_control: true` e aguarda autorização do Rover).
 4. **Identificação YOLO:** ao entrar no manual, o modelo carrega e a identificação liga automaticamente. O alternador no canto inferior esquerdo permite desligá-la. Após 3 quadros consistentes de uma única classe, a última peça é salva e o botão **Publicar artefato** é liberado (verde = Desejada; vermelho = Indesejável). Outra classe confirmada substitui a peça salva e permite nova publicação; o último resultado permanece entre etapas e reinícios da estação.
-5. **Controle manual:** alterne entre **Pilotar Rover** e **Controlar Braço**. O Rover usa ↑ para frente, ↓ para ré, ícones curvos para giro no próprio eixo e quatro botões diagonais para curvas; o braço mantém a cruz de setas tradicional. Segure `WASD`/Setas ou os botões direcionais; soltar envia `PARAR`. Pressionar **Espaço** interrompe imediatamente em qualquer modo.
+5. **Controle manual:** alterne entre **Pilotar Rover** e **Controlar Braço**. Ajuste os sliders **Linear** e **Angular** de 0% a 100%; cada destino inicia em 40% e mantém valores separados durante a sessão. O Rover usa ↑ para frente, ↓ para ré, ícones curvos para giro no próprio eixo e quatro botões diagonais para curvas; o braço mantém a cruz de setas tradicional. Segure `WASD`/Setas ou os botões direcionais; soltar envia `PARAR`. Pressionar **Espaço** interrompe imediatamente em qualquer modo.
 
 ### 8.3. Simulação de Falhas (com `python -m rover`)
 

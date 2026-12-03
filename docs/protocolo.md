@@ -47,10 +47,19 @@ ou `manipulator`. O Rover aceita `AVANCAR`, `RECUAR`, `ESQUERDA`, `DIREITA`,
 o manipulador aceita `SUBIR`, `DESCER`, `ESQUERDA`, `DIREITA`. Ambos aceitam
 `PARAR`. Ações incompatíveis com o destino são rejeitadas. A troca de destino
 envia uma parada com o novo `target` antes de liberar o próximo comando.
-As laterais do Rover giram no próprio eixo. Nas diagonais, ambas as rodas seguem
-o sentido de avanço/ré e a roda interna recebe metade do PWM configurado. Os
+As laterais do Rover giram no próprio eixo. Com percentuais linear/angular iguais,
+as diagonais seguem o sentido de avanço/ré e a roda interna recebe metade da referência da externa. Os
 comandos diagonais são exclusivos de `target: "rover"`; o braço mantém os quatro
 movimentos e não mostra diagonais na dashboard.
+
+Os campos opcionais `linear_speed_pct` e `angular_speed_pct` aceitam inteiros de
+0 a 100, com padrão 40 quando ausentes. São validados em HTTP/WS, no envelope
+MQTT e na Pi, e acompanham estado/ACK do destino selecionado. Rover e braço têm
+perfis separados na dashboard. O Rover aplica linear aos componentes de avanço/ré
+e angular aos giros, combinando ambos nas diagonais. Uma referência final zero
+solicita parada, sem rearmar as rodas. Para o braço, linear corresponde a
+SUBIR/DESCER e angular a ESQUERDA/DIREITA; a atuação física ainda depende da
+integração do manipulador. Não são medidas de velocidade em m/s ou rad/s.
 O estado e o ACK incluem `control_target`; o simulador mantém `motion: PARAR`
 ao controlar o braço e publica a ação separadamente em `arm_motion`. Os
 clientes usam simulação por padrão. A ponte USB opt-in da Pi controla somente a
