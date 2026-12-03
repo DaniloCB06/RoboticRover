@@ -185,7 +185,8 @@ class Controller:
                     if data.get("take_control", False):
                         raise ContractError("TAKE_CONTROL_REQUIRES_STOP")
                     allowed = ({"SUBIR", "DESCER", "ESQUERDA", "DIREITA"} if target == "manipulator"
-                               else {"AVANCAR", "RECUAR", "ESQUERDA", "DIREITA"})
+                               else {"AVANCAR", "RECUAR", "ESQUERDA", "DIREITA",
+                                     "AVANCAR_ESQUERDA", "AVANCAR_DIREITA", "RECUAR_ESQUERDA", "RECUAR_DIREITA"})
                     if action not in allowed:
                         raise ContractError("ACTION_TARGET_MISMATCH")
                     self.control_target = target

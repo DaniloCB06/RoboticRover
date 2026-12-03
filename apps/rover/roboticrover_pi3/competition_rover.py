@@ -21,7 +21,9 @@ from .main import RoverMqtt
 
 LOG = logging.getLogger(__name__)
 REFERENCE_COMMANDS = frozenset({"vel", "stop", "mode", "arm", "gripper"})
-DRIVE = {"AVANCAR": (1, 0), "RECUAR": (-1, 0), "ESQUERDA": (0, 1), "DIREITA": (0, -1)}
+DRIVE = {"AVANCAR": (1, 0), "RECUAR": (-1, 0), "ESQUERDA": (0, 1), "DIREITA": (0, -1),
+         "AVANCAR_ESQUERDA": (.75, .25), "AVANCAR_DIREITA": (.75, -.25),
+         "RECUAR_ESQUERDA": (-.75, -.25), "RECUAR_DIREITA": (-.75, .25)}
 PHASES = {"SEGURO_ESPERA": "IDLE", "BUSCA": "BUSCA", "APROXIMACAO": "BUSCA_ARTEFATO",
           "RETORNO": "NAVEGACAO", "DEPOSITO": "IDLE"}
 

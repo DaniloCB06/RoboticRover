@@ -61,8 +61,15 @@
     .help-copy p { margin:0 0 16px; }
     .help-copy kbd { background:#23324a; padding:2px 6px; border-radius:4px; font-family:monospace; }
     .pad { display:grid; grid-template-columns:repeat(3,64px); grid-template-rows:repeat(3,64px); gap:9px; }
-    .direction { border:1px solid #334158; border-radius:12px; background:#1c2838; font-size:25px; transition:background .12s; }
+    .direction { display:grid; place-items:center; border:1px solid #334158; border-radius:12px; background:#1c2838; font-size:25px; transition:background .12s; }
     .direction:hover:not(:disabled) { background:#2d4563; }
+    .direction:active:not(:disabled) { background:#35577d; }
+    .direction svg { display:block; width:28px; height:28px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+    .direction.diagonal { color:#b8cfe8; }
+    .direction .arm-direction { display:none; }
+    .control-pad[data-target="manipulator"] .diagonal { visibility:hidden; pointer-events:none; }
+    .control-pad[data-target="manipulator"] .drive-rotation { display:none; }
+    .control-pad[data-target="manipulator"] .arm-direction { display:inline; }
     .direction.stop { background:#3c1f29; border-color:#74343f; color:var(--red); font-size:20px; }
     .control-pad[data-locked="true"] .direction { opacity:.22; filter:grayscale(1); }
     .summary { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
@@ -155,17 +162,21 @@
         <span class="camera-state" id="cameraStatus" role="status">Vídeo não conectado</span>
       </div>
       <div class="control-panel">
-        <div class="control-pad" id="controlPad" data-locked="true" aria-label="Controle manual bloqueado">
+        <div class="control-pad" id="controlPad" data-locked="true" data-target="rover" aria-label="Controle manual bloqueado">
           <div class="control-tools">
             <button class="info-button" id="controlHelpButton" type="button" aria-label="Informações dos controles" title="Como controlar · cliques, WASD e setas">ⓘ</button>
             <button id="controlTargetButton" type="button" aria-label="Alternar entre pilotar Rover e controlar braço" disabled>Pilotar Rover ⇄</button>
           </div>
           <div class="pad">
-            <span></span><button class="direction" data-action="AVANCAR" aria-label="Avançar" title="Avançar · W / ↑" disabled type="button">↑</button><span></span>
-            <button class="direction" data-action="ESQUERDA" aria-label="Esquerda" title="Esquerda · A / ←" disabled type="button">←</button>
+            <button class="direction diagonal" data-action="AVANCAR_ESQUERDA" aria-label="Avançar em curva à esquerda" disabled type="button">↖</button>
+            <button class="direction" data-action="AVANCAR" aria-label="Avançar" title="Avançar · W / ↑" disabled type="button">↑</button>
+            <button class="direction diagonal" data-action="AVANCAR_DIREITA" aria-label="Avançar em curva à direita" disabled type="button">↗</button>
+            <button class="direction" data-action="ESQUERDA" aria-label="Girar à esquerda" title="Girar à esquerda · A / ←" disabled type="button"><span class="drive-rotation" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7"/><path d="M3 4v6h6"/></svg></span><span class="arm-direction" aria-hidden="true">←</span></button>
             <button class="direction stop" data-action="PARAR" aria-label="Parar" title="Parar o controle selecionado · Esc" disabled type="button">■</button>
-            <button class="direction" data-action="DIREITA" aria-label="Direita" title="Direita · D / →" disabled type="button">→</button>
-            <span></span><button class="direction" data-action="RECUAR" aria-label="Recuar" title="Recuar · S / ↓" disabled type="button">↓</button><span></span>
+            <button class="direction" data-action="DIREITA" aria-label="Girar à direita" title="Girar à direita · D / →" disabled type="button"><span class="drive-rotation" aria-hidden="true"><svg viewBox="0 0 24 24"><g transform="translate(24 0) scale(-1 1)"><path d="M3 10a9 9 0 1 1 1 7"/><path d="M3 4v6h6"/></g></svg></span><span class="arm-direction" aria-hidden="true">→</span></button>
+            <button class="direction diagonal" data-action="RECUAR_ESQUERDA" aria-label="Dar ré em curva à esquerda" disabled type="button">↙</button>
+            <button class="direction" data-action="RECUAR" aria-label="Recuar" title="Recuar · S / ↓" disabled type="button">↓</button>
+            <button class="direction diagonal" data-action="RECUAR_DIREITA" aria-label="Dar ré em curva à direita" disabled type="button">↘</button>
           </div>
         </div>
         <div class="summary">
@@ -180,7 +191,7 @@
     </section>
     <div class="footer"><span id="connectionAge">Aguardando comunicação</span><span id="executionLabel">Fonte de dados não confirmada</span></div>
   </main>
-  <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Como entrar no manual?</strong> Clique em MANUAL para solicitar parada e autorização ao Rover. A busca física e a aproximação serão integradas posteriormente; seus estados não movimentam o Rover nesta entrega. Durante BUSCA e APROXIMAÇÃO, o direcional permanece bloqueado.</p><p><strong>Identificação e publicação:</strong> escolha a peça da próxima busca no dropdown. Em cada entrada no manual, a identificação começa desligada; ligue-a no canto inferior esquerdo do vídeo. A peça confirmada aparece em verde como Desejada ou em vermelho como Indesejável. Publique pelo botão; se sair do manual com uma identificação confirmada ainda não publicada, a estação solicita o envio automaticamente.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> vira à esquerda; <kbd>D</kbd> / <kbd>→</kbd> vira à direita.</p><p><strong>Controlar braço:</strong> use o alternador no canto superior direito. <kbd>W</kbd> / <kbd>↑</kbd> solicita subir; <kbd>S</kbd> / <kbd>↓</kbd> solicita descer; <kbd>A</kbd> / <kbd>←</kbd> e <kbd>D</kbd> / <kbd>→</kbd> solicitam deslocamento lateral do braço. Os comandos são identificados como manipulador e não acionam as rodas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação dos motores depende da habilitação explícita da tração USB e do firmware compatível no Mega; o padrão continua em simulação. O braço ainda depende de integração e calibração física, incluindo captura e soltura.</p></div></section></div>
+  <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Como entrar no manual?</strong> Clique em MANUAL para solicitar parada e autorização ao Rover. A busca física e a aproximação serão integradas posteriormente; seus estados não movimentam o Rover nesta entrega. Durante BUSCA e APROXIMAÇÃO, o direcional permanece bloqueado.</p><p><strong>Identificação e publicação:</strong> escolha a peça da próxima busca no dropdown. Ao entrar no manual, a identificação liga automaticamente; o alternador no canto inferior esquerdo permite desligá-la. A última peça confirmada fica salva e é substituída quando outra peça é reconhecida. A peça confirmada aparece em verde como Desejada ou em vermelho como Indesejável. Publique pelo botão; se sair do manual com uma identificação confirmada ainda não publicada, a estação solicita o envio automaticamente.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> gira no próprio eixo à esquerda; <kbd>D</kbd> / <kbd>→</kbd> gira no próprio eixo à direita. Os ícones curvos representam esses giros. As quatro setas diagonais na tela fazem curvas para frente ou de ré; segure para mover e solte para parar.</p><p><strong>Controlar braço:</strong> use o alternador no canto superior direito. <kbd>W</kbd> / <kbd>↑</kbd> solicita subir; <kbd>S</kbd> / <kbd>↓</kbd> solicita descer; <kbd>A</kbd> / <kbd>←</kbd> e <kbd>D</kbd> / <kbd>→</kbd> solicitam deslocamento lateral do braço. Os comandos são identificados como manipulador e não acionam as rodas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação dos motores depende da habilitação explícita da tração USB e do firmware compatível no Mega; o padrão continua em simulação. O braço ainda depende de integração e calibração física, incluindo captura e soltura.</p></div></section></div>
   <div class="modal-backdrop" id="detailsModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="detailsTitle" tabindex="-1"><div class="modal-header"><h2 id="detailsTitle">Detalhes do evento</h2><button class="quiet-button" data-close type="button" aria-label="Fechar detalhes">Fechar ✕</button></div><pre id="eventDetails"></pre></section></div>
   <div class="modal-backdrop" id="telemetryModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="telemetryTitle" tabindex="-1"><div class="modal-header"><h2 id="telemetryTitle">Bateria e temperatura</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="metric-grid"><div class="metric-card"><span class="eyebrow">Bateria</span><div class="metric-value" id="batteryValue">— %</div><canvas id="batteryChart" width="560" height="180" aria-label="Histórico da bateria"></canvas><small id="batterySummary">Sem amostras</small></div><div class="metric-card"><span class="eyebrow">Temperatura</span><div class="metric-value" id="temperatureValue">— °C</div><canvas id="temperatureChart" width="560" height="180" aria-label="Histórico da temperatura"></canvas><small id="temperatureSummary">Sem amostras</small></div></div><p class="source-note" id="telemetrySource">Telemetria MQTT · aguardando dados</p></section></div>
   <div class="modal-backdrop" id="cameraModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="cameraTitle" tabindex="-1"><div class="modal-header"><h2 id="cameraTitle">Configurar câmera</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><form id="cameraForm"><label class="field">Transmissão<select id="cameraProtocol"><option value="mjpeg">MJPEG HTTP</option><option value="webrtc">WebRTC (WHEP)</option><option value="iframe">Player WebRTC</option></select></label><label class="field">Endereço do vídeo<input id="cameraUrl" type="url" placeholder="http://192.168.1.50:8080/?action=stream" required></label><button class="primary" type="submit">Conectar câmera</button><button class="quiet-button" id="disconnectCamera" type="button">Desconectar</button></form></section></div>
@@ -189,6 +200,7 @@
     'use strict';
     const $ = id => document.getElementById(id);
     const labels = {SEGURO_ESPERA:'Espera',BUSCA:'Busca',APROXIMACAO:'Aproximação',AGUARDANDO_PEGA:'Aguardando captura',CAPTURA_MANUAL:'Manual',RETORNO:'Retorno',DEPOSITO:'Depósito'};
+    const diagonalActions = new Set(['AVANCAR_ESQUERDA','AVANCAR_DIREITA','RECUAR_ESQUERDA','RECUAR_DIREITA']);
     const state = {mode:null,online:false,ws:false,fresh:false,source:null,lastStatus:0,lastPacket:0,manualEnabled:false,target:'rover',authorizing:false,events:[],seen:new Set(),history:[],view:'rover',cameraGeneration:0,pc:null,cameraAbort:null,cameraDefaults:null,cameraHealthTimer:null,cameraHealthAbort:null,cameraRetry:null,cameraHealthy:false,managedCamera:false,latestStateTime:0};
     const pending = new Map();
     const vision = {data:null,receivedAt:0,pending:false,revision:0,error:null};
@@ -231,7 +243,16 @@
     function updateControls(){
       if(held&&!manualAllowed()&&!state.authorizing)releaseHeld(false);
       const allowed=manualAllowed();$('controlPad').dataset.locked=String(!allowed);$('controlPad').setAttribute('aria-label',allowed?'Controle manual habilitado':'Controle manual bloqueado');
-      document.querySelectorAll('[data-action]').forEach(b=>{b.disabled=!allowed;const arm=state.target==='manipulator';const label=({AVANCAR:arm?'Subir braço':'Avançar Rover',RECUAR:arm?'Descer braço':'Recuar Rover',ESQUERDA:arm?'Braço à esquerda':'Rover à esquerda',DIREITA:arm?'Braço à direita':'Rover à direita',PARAR:'Parar '+(arm?'braço':'Rover')})[b.dataset.action];b.setAttribute('aria-label',label);b.title=label;});
+      $('controlPad').dataset.target=state.target;
+      document.querySelectorAll('[data-action]').forEach(b=>{
+        const arm=state.target==='manipulator',hidden=arm&&diagonalActions.has(b.dataset.action);
+        b.disabled=!allowed||hidden;b.setAttribute('aria-hidden',String(hidden));
+        const label=({AVANCAR:arm?'Subir braço':'Avançar Rover',RECUAR:arm?'Descer braço':'Dar ré',
+          ESQUERDA:arm?'Braço à esquerda':'Girar no próprio eixo à esquerda',DIREITA:arm?'Braço à direita':'Girar no próprio eixo à direita',
+          AVANCAR_ESQUERDA:'Avançar em curva à esquerda',AVANCAR_DIREITA:'Avançar em curva à direita',
+          RECUAR_ESQUERDA:'Dar ré em curva à esquerda',RECUAR_DIREITA:'Dar ré em curva à direita',PARAR:'Parar '+(arm?'braço':'Rover')})[b.dataset.action];
+        b.setAttribute('aria-label',label);b.title=label;
+      });
       $('controlTargetButton').disabled=!allowed||controlBusy;$('controlTargetButton').textContent=(state.target==='manipulator'?'Controlar braço':'Pilotar Rover')+' ⇄';
       document.querySelectorAll('[data-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.mode===state.mode||(b.dataset.mode==='CAPTURA_MANUAL'&&state.mode==='AGUARDANDO_PEGA')));b.disabled=b.dataset.mode==='APROXIMACAO'||(b.dataset.mode==='CAPTURA_MANUAL'?(!connected()||controlBusy||state.authorizing):(b.dataset.mode!=='SEGURO_ESPERA'&&!connected()));});
       updateVision();
@@ -283,6 +304,7 @@
     }
     async function move(action){
       if(!manualAllowed())return;if(action==='PARAR'){stop(false);return;}if(controlBusy)return;
+      if(state.target==='manipulator'&&diagonalActions.has(action))return;
       controlBusy=true;const generation=controlGeneration;
       const target=state.target;
       try{if(state.mode!=='CAPTURA_MANUAL'){await command({kind:'mode',mode:'CAPTURA_MANUAL',operator_override:state.mode==='SEGURO_ESPERA'});if(generation!==controlGeneration)return;}
@@ -342,11 +364,12 @@
       const fresh=data&&performance.now()-vision.receivedAt<2500&&data.source===state.source&&connected();
       const detection=fresh?data.detection:null;
       if(detection){
-        node.textContent=objectName(detection.artifact||detection.label)+' · '+Math.round(detection.conf*100)+'% '+(detection.desired?'(Desejada)':'(Indesejável)');
+        node.textContent='Última peça: '+objectName(detection.artifact||detection.label)+' · '+Math.round(detection.conf*100)+'% '+(detection.desired?'(Desejada)':'(Indesejável)');
         node.title=objectName(detection.label)+' → '+objectName(detection.artifact||detection.label)+' · '+publicationLabel(detection.delivery);
+        if(Number.isFinite(detection.published_conf))node.title+=' · Confiança da publicação: '+Math.round(detection.published_conf*100)+'%';
       }else{
         node.textContent=visionAllowed()?(data?.enabled?'Identificando a peça…':'Identificação desligada'):'Aguardando identificação manual';
-        node.title='A identificação começa desligada em cada fase manual';
+        node.title='A identificação liga automaticamente ao entrar no manual e mantém a última peça salva';
       }
       node.classList.toggle('object-identified',Boolean(detection&&detection.desired));
       node.classList.toggle('object-unwanted',Boolean(detection&&!detection.desired));

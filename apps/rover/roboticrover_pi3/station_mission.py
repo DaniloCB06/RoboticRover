@@ -47,14 +47,40 @@ class StationMission:
                 if record.get("delivery") == "pending":
                     record["delivery"] = "unconfirmed"
                 self.outbox[record["identification"]] = record
+            latest = stored.get("last_detection")
+            if "last_detection" not in stored and self.outbox:
+                latest = dict(next(reversed(self.outbox.values())))
+            if latest is not None:
+                if (not isinstance(latest, dict) or not isinstance(latest.get("identification"), str)
+                        or not isinstance(latest.get("label"), str)
+                        or latest.get("artifact") is not None and (not isinstance(latest["artifact"], str)
+                                                                  or latest["artifact"] not in ARTIFACTS)
+                        or type(latest.get("conf")) not in (int, float) or not 0 <= latest["conf"] <= 1):
+                    raise ValueError("Última identificação persistida inválida")
+                latest.pop("mid", None)
+                self.detection = latest
+                publication = self.outbox.get(latest["identification"])
+                if publication:
+                    self._update_current_publication(publication)
+        self.last_detection_saved_at = time.monotonic()
+        self.last_detection_saved_conf = self.detection.get("conf") if self.detection else None
+
+    def _update_current_publication(self, record):
+        if self.detection and self.detection["identification"] == record["identification"]:
+            for key in ("delivery", "requested", "automatic", "ts", "round_id"):
+                if key in record:
+                    self.detection[key] = record[key]
 
     def _save_outbox(self):
         self.outbox_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.outbox_path.with_suffix(".tmp")
         temporary.write_text(json.dumps({"desired_artifact": self.desired_artifact,
+            "last_detection": self.detection,
             "publications": [{key: value for key, value in record.items() if key != "mid"}
                              for record in self.outbox.values()]}, ensure_ascii=False, allow_nan=False) + "\n")
         temporary.replace(self.outbox_path)
+        self.last_detection_saved_at = time.monotonic()
+        self.last_detection_saved_conf = self.detection.get("conf") if self.detection else None
 
     def manual_phase(self):
         return self.manual_enabled and self.mode in MANUAL_MODES
@@ -66,7 +92,6 @@ class StationMission:
     def begin_search(self):
         self.search_id = uuid.uuid4().hex
         self.search_desired = self.desired_artifact
-        self.detection = None
         self.enabled = False
         self.navigation_error = None
         self.tag_result = None
@@ -132,8 +157,7 @@ class StationMission:
                 self.search_desired = self.desired_artifact
             self.search_id = (f"{self.navigation_session}:tag:{self.target_tag}" if self.navigation_session
                               and self.target_tag is not None else uuid.uuid4().hex)
-            self.detection = self.outbox.get(self.search_id)
-            self.enabled = False
+            self.enabled = True
         self.mode, self.manual_enabled = mode, manual
         self.state_timestamp = stamp
         self.last_rover = time.monotonic()
@@ -158,8 +182,6 @@ class StationMission:
         return self.status()
 
     def confirm_detection(self, boxes, received_at):
-        if self.detection and self.detection.get("requested"):
-            return
         options = [box for box in boxes if box["confidence"] >= self.confidence]
         if len({box["class"] for box in options}) != 1 or time.monotonic() - received_at >= 1.5:
             self.candidate = []
@@ -174,12 +196,22 @@ class StationMission:
             return
         artifact = self.labels.get(label)
         previous = self.detection
-        self.detection = {"identification": self.search_id, "label": label, "artifact": artifact,
-            "conf": min(conf for _, conf in self.candidate), "ts": epoch_ms(), "tag": self.target_tag,
+        same_object = (previous and previous["label"] == label
+                       and previous.get("context_id", previous["identification"]) == self.search_id)
+        self.detection = {"identification": previous["identification"] if same_object else uuid.uuid4().hex,
+            "context_id": self.search_id, "label": label, "artifact": artifact,
+            "conf": min(conf for _, conf in self.candidate), "ts": epoch_ms(), "identified_at": epoch_ms(),
+            "tag": self.target_tag,
             "round_id": self.round_id, "desired_artifact": self.search_desired,
             "desired": self.search_desired is None or artifact == self.search_desired,
             "requested": False, "delivery": "draft" if artifact else "unmapped"}
-        if not previous or previous["label"] != label:
+        if same_object and previous.get("requested"):
+            self._update_current_publication(previous)
+        if (not same_object or self.last_detection_saved_conf is None
+                or abs(self.detection["conf"] - self.last_detection_saved_conf) >= .01
+                or time.monotonic() - self.last_detection_saved_at >= 1):
+            self._save_outbox()
+        if not same_object:
             self.log_detection(f"Identificação disponível para publicação: {label} ({self.detection['conf']:.0%})")
 
     def request_publication(self, automatic=False):
@@ -205,7 +237,7 @@ class StationMission:
             stale_round = (detection.get("round_id") is not None and self.round_id is not None
                            and detection["round_id"] != self.round_id)
             detection["delivery"] = "cancelled_round" if stale_round else "waiting_server" if self.remote else "local_only"
-            self.outbox[detection["identification"]] = detection
+            self.outbox[detection["identification"]] = dict(detection)
             self._save_outbox()
             self.log_detection(("Publicação automática" if automatic else "Publicação solicitada") +
                                f": {detection['artifact']} ({detection['conf']:.0%})")
@@ -227,6 +259,7 @@ class StationMission:
                 for record in self.outbox.values():
                     if record.get("round_id") is not None and record["round_id"] != round_id and record["delivery"] == "waiting_server":
                         record["delivery"] = "cancelled_round"
+                        self._update_current_publication(record)
                         changed = True
                         self.log_detection("Publicação pendente cancelada: a rodada mudou", "WARNING")
                 if changed:
@@ -251,6 +284,7 @@ class StationMission:
                 properties = Properties(PacketTypes.PUBLISH)
                 properties.MessageExpiryInterval = 8
                 record["delivery"] = "pending"
+                self._update_current_publication(record)
                 self._save_outbox()
                 info = self.remote.publish(self.arena.topic("detection"), json.dumps(payload, allow_nan=False),
                                            qos=1, retain=False, properties=properties)
@@ -258,6 +292,7 @@ class StationMission:
                     record["mid"] = info.mid
                 else:
                     record["delivery"] = "failed"
+                self._update_current_publication(record)
                 self._save_outbox()
 
     def on_detection_published(self, client, userdata, mid, reason, properties):
@@ -267,6 +302,7 @@ class StationMission:
                 return
             record["delivery"] = "failed" if reason.is_failure else "sent"
             record.pop("mid", None)
+            self._update_current_publication(record)
             self._save_outbox()
             self.log_detection(f"Detecção {record['artifact']} · tag {record.get('tag')} · " +
                 ("recusada pelo broker" if reason.is_failure else "confirmada pelo broker do professor"),
@@ -295,6 +331,9 @@ class StationMission:
         detection = dict(self.detection) if self.detection else None
         if detection:
             detection.pop("mid", None)
+            publication = self.outbox.get(detection["identification"])
+            if publication:
+                detection["published_conf"] = publication["conf"]
         return {"detection": detection, "desired_artifact": self.desired_artifact,
                 "search_desired": self.search_desired, "target_tag": self.target_tag,
                 "visited_tags": sorted(self.visited_tags), "navigation_error": self.navigation_error,

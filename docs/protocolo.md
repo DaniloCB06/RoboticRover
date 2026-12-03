@@ -42,10 +42,15 @@ e preserva o estado manual. O pedido explícito de modo ESPERA encerra a fase e
 revoga a autorização. Essa distinção evita publicar artefatos ao soltar uma tecla.
 
 `rover/cmd/manual.data.target` identifica `rover` (padrão para clientes antigos)
-ou `manipulator`. O Rover aceita `AVANCAR`, `RECUAR`, `ESQUERDA`, `DIREITA`;
+ou `manipulator`. O Rover aceita `AVANCAR`, `RECUAR`, `ESQUERDA`, `DIREITA`,
+`AVANCAR_ESQUERDA`, `AVANCAR_DIREITA`, `RECUAR_ESQUERDA` e `RECUAR_DIREITA`;
 o manipulador aceita `SUBIR`, `DESCER`, `ESQUERDA`, `DIREITA`. Ambos aceitam
 `PARAR`. Ações incompatíveis com o destino são rejeitadas. A troca de destino
 envia uma parada com o novo `target` antes de liberar o próximo comando.
+As laterais do Rover giram no próprio eixo. Nas diagonais, ambas as rodas seguem
+o sentido de avanço/ré e a roda interna recebe metade do PWM configurado. Os
+comandos diagonais são exclusivos de `target: "rover"`; o braço mantém os quatro
+movimentos e não mostra diagonais na dashboard.
 O estado e o ACK incluem `control_target`; o simulador mantém `motion: PARAR`
 ao controlar o braço e publica a ação separadamente em `arm_motion`. Os
 clientes usam simulação por padrão. A ponte USB opt-in da Pi controla somente a
@@ -116,10 +121,13 @@ credenciais e TLS antes de conectar o Rover pela rede.
 ## Missão manual e eventos preparados para a navegação
 
 A estação confirma a peça em três quadros distintos, apenas no manual autorizado.
-A inferência começa desligada em cada entrada no manual e é controlada no player.
+A identificação liga automaticamente ao entrar no manual, com carregamento do modelo
+independente da chegada de quadros, e pode ser desligada pelo alternador do player.
 A seleção desejada é fixada no início da busca; a publicação usa a identificação
-real e sua confiança, mesmo quando o objeto é indesejável. O botão publica uma
-vez; sair do manual sem usá-lo solicita o envio da identificação confirmada.
+real e sua confiança, mesmo quando o objeto é indesejável. A última peça confirmada
+é salva e outra classe reconhecida substitui o resultado, habilitando nova publicação.
+Cada solicitação publica uma cópia independente; sair do manual sem usá-lo solicita
+o envio da última identificação confirmada.
 Não há publicação se nenhuma peça válida foi reconhecida.
 
 | Tópico | Função |
@@ -149,7 +157,11 @@ outra visita/sessão. A lista fica em `.runtime/visited-tags.json` na Pi.
 A família da integração futura é `tag25h9`; detecção da tag, escolha da mais
 próxima e movimentação de aproximação não foram implementadas nesta entrega.
 
-A estação mantém solicitações e seleção em `.runtime/vision-publications.json`.
+A estação mantém a última identificação (`last_detection`), solicitações e seleção
+em `.runtime/vision-publications.json`. O resultado é salvo antes de qualquer
+publicação, permanece entre etapas/reinícios e não é apagado ao desligar a inferência.
+Atualizar a última peça não modifica solicitações anteriores. O PUBACK só atualiza
+o status da peça exibida quando corresponde à mesma identificação.
 Depois de solicitado, o envio pode aguardar a reconexão; o timestamp é gerado na
 publicação e o PUBACK é registrado separadamente da pontuação do juiz. Ao
 reiniciar com resultado de envio desconhecido, a aplicação marca a pendência

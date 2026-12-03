@@ -454,7 +454,7 @@ def main():
             launcher.start_remote(remote, remote_environment)
             print("\nServiços iniciados. Dashboard: http://127.0.0.1:1880/dashboard", flush=True)
             print(f"Vídeo local: http://127.0.0.1:8890/rover/{arena.team}", flush=True)
-            print("YOLO na estação: disponível no MANUAL e inicialmente desligado; publicação por botão ou ao sair do manual.", flush=True)
+            print("YOLO na estação: identificação automática ao entrar no MANUAL; última peça salva para publicação.", flush=True)
             print(f"Logs do Mac: {RUNTIME}/{launcher.run_id}-*.log", flush=True)
             print("Pressione Ctrl+C para encerrar todos os processos desta execução.", flush=True)
             last_keepalive = time.monotonic()

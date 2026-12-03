@@ -82,6 +82,10 @@
                 "PARAR",
                 "AVANCAR",
                 "RECUAR",
+                "AVANCAR_ESQUERDA",
+                "AVANCAR_DIREITA",
+                "RECUAR_ESQUERDA",
+                "RECUAR_DIREITA",
                 "ESQUERDA",
                 "DIREITA"
               ]
@@ -287,6 +291,10 @@
                 "PARAR",
                 "AVANCAR",
                 "RECUAR",
+                "AVANCAR_ESQUERDA",
+                "AVANCAR_DIREITA",
+                "RECUAR_ESQUERDA",
+                "RECUAR_DIREITA",
                 "ESQUERDA",
                 "DIREITA",
                 "SUBIR",

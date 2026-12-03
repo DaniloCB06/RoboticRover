@@ -20,6 +20,34 @@ por teclado/leitor de tela sem pressão contínua continuam pulsos limitados.
 Perda de foco, mudança de aba, abertura de popup ou perda da autorização encerra
 a renovação. **O braço continua sem atuação** e seus comandos não movem rodas.
 
+### Direções visuais do Rover
+
+O painel do Rover tem oito direções e parada central. As laterais usam ícones
+curvos para giro no próprio eixo; as diagonais avançam/recuam em curva, com a
+referência da roda interna reduzida à metade. A tabela usa `P = MOTOR_PWM`, antes
+das inversões configuradas para a fiação:
+
+| Botão | Comando | Roda esquerda | Roda direita |
+| --- | --- | --- | --- |
+| ↑ | `AVANCAR` | P | P |
+| ↓ | `RECUAR` | -P | -P |
+| Giro esquerdo | `ESQUERDA` | -P | P |
+| Giro direito | `DIREITA` | P | -P |
+| ↖ | `AVANCAR_ESQUERDA` | P/2 | P |
+| ↗ | `AVANCAR_DIREITA` | P | P/2 |
+| ↙ | `RECUAR_ESQUERDA` | -P/2 | -P |
+| ↘ | `RECUAR_DIREITA` | -P | -P/2 |
+
+As referências são arredondadas para PWM inteiro. Os mesmos limites de duração,
+renovação, inversão e parada continuam valendo. As diagonais são acionadas pelos
+botões na tela; WASD/setas mantêm os quatro movimentos tradicionais. Ao selecionar
+o braço, as diagonais ficam ocultas e as setas esquerda/direita voltam ao desenho
+tradicional. O braço continua aceitando apenas seus comandos atuais.
+
+Para usar as diagonais no Rover físico, atualize `apps/rover/roboticrover_pi3/`
+na Pi junto com a dashboard. O protocolo serial RR1 já aceita referências
+independentes das rodas e não exige outro firmware para esses comandos.
+
 ## Configuração na Pi
 
 O padrão é **simulation**: não importa pySerial nem abre USB.

@@ -91,7 +91,7 @@ No Mac, abra `http://127.0.0.1:1880/dashboard`. O **POV da Pi** usa o túnel SSH
 
 ## Conectar as fontes de telemetria
 
-Ao iniciar com `inicia_comunicacao.py` no modo 2, a identificação fica disponível no manual e começa desligada. O operador publica a peça confirmada pelo botão; sair do manual sem clicar solicita automaticamente a publicação pendente. A estação publica em `rover/<id>/detection`, com QoS 1 e sem retain. O cartão **Estado atual** compara a identificação com a peça desejada e usa verde/vermelho. Consulte [missão e publicação](INICIA_COMUNICACAO.md#missão-identificação-manual-e-publicação). O procedimento abaixo com `vision.competition_detect` é uma alternativa pontual; não o use para reenviar o mesmo alvo já publicado pela dashboard.
+Ao iniciar com `inicia_comunicacao.py` no modo 2, a identificação liga automaticamente ao entrar no manual e mantém a última peça reconhecida salva, atualizando-a quando outra classe é confirmada. O operador publica a peça confirmada pelo botão; sair do manual sem clicar solicita automaticamente a publicação pendente. A estação publica em `rover/<id>/detection`, com QoS 1 e sem retain. O cartão **Estado atual** compara a identificação com a peça desejada e usa verde/vermelho. Consulte [missão e publicação](INICIA_COMUNICACAO.md#missão-identificação-manual-e-publicação). O procedimento abaixo com `vision.competition_detect` é uma alternativa pontual; não o use para reenviar o mesmo alvo já publicado pela dashboard.
 
 Na Pi, escreva dados reais em `.runtime/competition/` com troca atômica (arquivo temporário no mesmo diretório, seguido de rename). Estes arquivos são interfaces com os módulos produtores, e não vêm preenchidos pelo projeto:
 

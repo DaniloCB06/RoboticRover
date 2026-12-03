@@ -4,9 +4,9 @@ Espaço dedicado à captura da webcam, detecção de marcadores AprilTag (`tag36
 
 ## Identificação e publicação na estação base
 
-`apps/rover/roboticrover_pi3/station_vision.py` executa YOLO sobre o WHEP da Pi. É iniciado por `inicia_comunicacao.py` nos modos local e competição. A inferência só funciona no manual autorizado e começa desligada em cada nova sessão. O alternador fica no canto inferior esquerdo do vídeo do Rover; a câmera da arena permanece independente.
+`apps/rover/roboticrover_pi3/station_vision.py` executa YOLO sobre o WHEP da Pi. É iniciado por `inicia_comunicacao.py` nos modos local e competição. A identificação liga automaticamente no manual autorizado e carrega o modelo sem depender do primeiro quadro da câmera. O alternador permite desligá-la. O alternador fica no canto inferior esquerdo do vídeo do Rover; a câmera da arena permanece independente.
 
-O dropdown seleciona a peça desejada para a próxima busca. Três quadros consistentes confirmam o artefato e habilitam a publicação. O cartão **Estado atual** mostra o objeto em verde como **Desejada** ou em vermelho como **Indesejável**. O botão publica a classe identificada; sair do manual sem publicar solicita o envio automaticamente quando houver identificação válida.
+O dropdown seleciona a peça desejada para a próxima busca. Três quadros consistentes confirmam o artefato e habilitam a publicação. O cartão **Estado atual** mostra o objeto em verde como **Desejada** ou em vermelho como **Indesejável**. A última peça confirmada fica salva em disco e outra classe reconhecida substitui esse resultado, habilitando nova publicação. O botão publica uma cópia da identificação salva; sair do manual sem publicar solicita o envio automaticamente quando houver identificação válida. Mensagens anteriormente solicitadas preservam seus dados.
 
 No modo competição, a estação publica `rover/<id>/detection` com QoS 1 e sem retain, preservando solicitações pendentes em disco. No modo local, registra sem enviar ao professor. A busca física e a aproximação não estão implementadas; os eventos de alvo/chegada e a lista persistente de visitadas estão preparados para a futura integração `tag25h9`. Os scripts de bancada abaixo permanecem separados desse fluxo.
 

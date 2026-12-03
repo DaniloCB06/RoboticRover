@@ -164,12 +164,15 @@ class StationVision(StationMission):
                     "result": ({key: value for key, value in result.items() if key != "received_at"}
                                | {"age_ms": round((now - result["received_at"]) * 1000)}) if result else None}
 
-    def predict(self, frame):
+    def load_model(self):
         if self.model is None:
             if not self.model_path.is_file():
                 raise FileNotFoundError(f"Modelo ausente: {self.model_path.name}")
             from ultralytics import YOLO
             self.model = YOLO(str(self.model_path))
+
+    def predict(self, frame):
+        self.load_model()
         prediction = self.model.predict(frame.to_ndarray(format="bgr24"), conf=self.confidence,
                                         device=self.device, verbose=False)[0]
         boxes = []
@@ -195,17 +198,24 @@ class StationVision(StationMission):
                 if not eligible:
                     self.result = None
                     self.candidate = []
+                load_model = eligible and self.model is None and time.monotonic() >= retry_at
                 ready = (eligible and frame and (generation, frame[0]) != processed
                          and time.monotonic() - frame[1] < MAX_FRAME_AGE
                          and time.monotonic() >= retry_at)
-                if ready:
-                    self.loading = self.model is None
-            if not ready:
+                if load_model:
+                    self.loading = True
+            if not ready and not load_model:
                 await asyncio.sleep(0.03)
                 continue
-            processed = (generation, frame[0])
+            if not load_model:
+                processed = (generation, frame[0])
             started = time.monotonic()
             try:
+                if load_model:
+                    await asyncio.to_thread(self.load_model)
+                    with self.lock:
+                        self.model_error = None
+                    continue
                 boxes = await asyncio.to_thread(self.predict, frame[2])
                 with self.lock:
                     self.model_error = None

@@ -32,7 +32,7 @@ Por padrão, o iniciador força `MOTOR_BACKEND=simulation` na Pi, mesmo que o `.
 | Mosquitto local, porta 1883 | Sim | Sim |
 | Node-RED/dashboard, porta 1880 | Sim | Sim |
 | MediaMTX, WHIP/WHEP 8890 e mídia 8190/UDP | Vídeo local | Vídeo local e forwarding ao professor |
-| Visão YOLO na estação, API local 8891 | Manual, inicialmente desligada | Manual, inicialmente desligada |
+| Visão YOLO na estação, API local 8891 | Manual, ativada automaticamente | Manual, ativada automaticamente |
 | Ponte MQTT da estação | Não | Sim |
 | Cliente do Rover na Pi | `roboticrover_pi3`, broker no Mac por túnel SSH reverso 18883 | `competition_rover`, broker do professor |
 | Webcam da Pi | H.264 local a 15 FPS + snapshot a 1 FPS | Mesmo formato |
@@ -48,11 +48,11 @@ O iniciador sobe o serviço `roboticrover_pi3.station_vision` no Mac. A Pi trans
 
 1. Escolha a **Peça da próxima busca** no dropdown. A opção **Qualquer peça** aceita qualquer classe conhecida. A seleção fica salva na estação e é fixada para o ciclo ao entrar em BUSCA.
 2. Clique em **BUSCA** para preparar o ciclo. Como a aproximação ainda não está implementada, entre em **MANUAL** pelo botão ou por Espaço. A estação pede PARAR com `take_control: true`, aguarda a autorização do Rover e então solicita `CAPTURA_MANUAL`.
-3. A **Identificação de peças** começa **desligada em cada nova entrada no manual**. Ligue-a no canto inferior esquerdo do vídeo do Rover. YOLO roda apenas na estação e apenas enquanto a fase manual está autorizada. Há um quadro mais recente disponível e uma inferência em andamento, sem acumular fila. A câmera da arena permanece independente.
-4. Após reconhecer uma única classe em três quadros distintos, a estação habilita **Publicar artefato**. O cartão **Estado atual** mostra a peça traduzida e a confiança: verde com **(Desejada)** quando corresponde à escolha do ciclo; vermelho com **(Indesejável)** quando difere. A classe efetivamente identificada é publicada, inclusive quando indesejável; a seleção do dropdown nunca substitui o resultado do modelo.
+3. Ao entrar no manual, a **Identificação de peças liga automaticamente** e o modelo é carregado na estação, mesmo antes de chegar o primeiro quadro. O alternador no canto inferior esquerdo permite desligá-la e religá-la. YOLO roda apenas na estação e só infere enquanto a fase manual está autorizada. Há um quadro mais recente disponível e uma inferência em andamento, sem acumular fila. A câmera da arena permanece independente.
+4. Após reconhecer uma única classe em três quadros distintos, a estação salva a última peça identificada e habilita **Publicar artefato**. Outra classe confirmada substitui a peça salva e habilita uma nova publicação, inclusive se a anterior já tiver sido enviada. A ausência momentânea da peça na imagem ou o desligamento da inferência não apaga o resultado salvo. O cartão **Estado atual** mostra a peça traduzida e a confiança: verde com **(Desejada)** quando corresponde à escolha do ciclo; vermelho com **(Indesejável)** quando difere. A classe efetivamente identificada é publicada, inclusive quando indesejável; a seleção do dropdown nunca substitui o resultado do modelo.
 5. Clique em **Publicar artefato** para solicitar o envio. No modo local, o botão se chama **Registrar identificação (local)** e não contata o professor. Se sair do manual para BUSCA, ESPERA ou outra etapa sem clicar, a última identificação confirmada é solicitada automaticamente. Se nunca houve identificação válida, o log informa que não há artefato para publicar; nenhuma classe é inventada.
 
-Soltar teclas, parar as rodas e alternar entre Rover e braço preservam a fase manual. Assim, esses comandos não publicam a identificação prematuramente. ESPERA termina a fase e revoga a autorização; MANUAL solicita a sequência de parada e autorização novamente. Cada nova sessão manual começa com a inferência desligada. Recarregar a página preserva a sessão do servidor.
+Soltar teclas, parar as rodas e alternar entre Rover e braço preservam a fase manual. Assim, esses comandos não publicam a identificação prematuramente. ESPERA termina a fase e revoga a autorização; MANUAL solicita a sequência de parada e autorização novamente. Cada nova sessão manual liga a inferência automaticamente. Recarregar a página preserva a sessão do servidor; reiniciar a estação restaura a última peça salva.
 
 ### Publicação e tópicos
 
@@ -62,9 +62,9 @@ No modo 2, a estação publica diretamente em `rover/<COMPETITION_TEAM>/detectio
 {"ts":1790000000000,"artifact":"cilindro","conf":0.87,"tag":4}
 ```
 
-O exemplo ilustra o formato. O serviço gera `ts` no momento do envio e usa a menor confiança dos três quadros. `tag` só é incluída quando o Rover informou um alvo; entrar manualmente sem uma tag não inventa numeração. O envio usa a classe identificada e fica congelado depois da solicitação, sem publicar novamente a cada quadro ou a cada clique. Quando há um alvo conhecido, reentrar no manual na mesma sessão de busca não publica outra vez a mesma identificação.
+O exemplo ilustra o formato. O serviço gera `ts` no momento do envio e usa a menor confiança dos três quadros. `tag` só é incluída quando o Rover informou um alvo; entrar manualmente sem uma tag não inventa numeração. Cada solicitação guarda uma cópia da peça e da confiança no momento do clique ou do envio automático. Reconhecer outra classe atualiza a última peça salva, mas não altera mensagens já solicitadas ou enviadas. Enquanto continuar a mesma classe no mesmo contexto de busca/manual, novos quadros e oscilações de confiança não habilitam reenvios. O cartão pode atualizar a confiança atual; o tooltip preserva a confiança usada na publicação anterior.
 
-A solicitação e a escolha da próxima peça ficam em `.runtime/vision-publications.json` no Mac. Sem conexão com o professor, a solicitação aguarda a conexão e o `arena/state` da rodada. Solicitações associadas a outra rodada são canceladas; não são reaproveitadas na rodada seguinte. Uma publicação aceita para envio pelo MQTT usa expiração de oito segundos. Se o processo reiniciar antes de conhecer o resultado do envio, ela aparece como **Envio sem confirmação**, sem retransmissão automática pela aplicação para evitar duplicação.
+A última peça confirmada, sua confiança, o alvo/contexto, as solicitações e a escolha da próxima peça ficam em `.runtime/vision-publications.json` no Mac. A identificação é gravada antes da publicação e continua salva ao trocar de etapa, desligar a inferência ou reiniciar a estação. A chave `last_detection` mantém o resultado mais recente separadamente do histórico de envios. Sem conexão com o professor, a solicitação aguarda a conexão e o `arena/state` da rodada. Solicitações associadas a outra rodada são canceladas; não são reaproveitadas na rodada seguinte. Uma publicação aceita para envio pelo MQTT usa expiração de oito segundos. Se o processo reiniciar antes de conhecer o resultado do envio, ela aparece como **Envio sem confirmação**, sem retransmissão automática pela aplicação para evitar duplicação.
 
 O cartão e os logs distinguem **Pronto para publicar**, **Publicação aguardando servidor**, **Aguardando confirmação** e **Recebido pelo broker do professor**. O PUBACK confirma o recebimento pelo broker, não pontuação do juiz. A Pi também observa `rover/<id>/detection` para atualizar seu estado de identificação quando a tag corresponde ao alvo atual. Todos os tópicos externos da equipe permanecem em `rover/<id>/#`.
 
@@ -104,7 +104,7 @@ Instale as dependências somente na estação:
 .venv/bin/python -m pip install -e '.[competition-video,competition-vision]'
 ```
 
-No Mac Intel, o extra restringe NumPy a `>=1.26.4,<2` e OpenCV a `>=4.8,<4.12`, compatíveis com o PyTorch 2.2.2 instalado. Após alterar bibliotecas, reinicie o iniciador. O modelo só carrega ao ligar a identificação no manual. Logs de visão: `.runtime/comunicacao-DATA-HORA-PID-visao.log`.
+No Mac Intel, o extra restringe NumPy a `>=1.26.4,<2` e OpenCV a `>=4.8,<4.12`, compatíveis com o PyTorch 2.2.2 instalado. Após alterar bibliotecas, reinicie o iniciador. O modelo carrega automaticamente ao entrar no manual e é reutilizado nas entradas seguintes enquanto o serviço permanecer aberto. Logs de visão: `.runtime/comunicacao-DATA-HORA-PID-visao.log`.
 
 Atualize também **todo o diretório `apps/rover/roboticrover_pi3/` na Pi**, incluindo o novo `rover_navigation.py` e os arquivos de controlador/protocolo. O iniciador recusa uma instalação da Pi sem essa integração; atualizar somente a dashboard não atualiza o cliente da placa. Não é necessário calibrar a câmera para esta entrega de identificação e publicação; a calibração/distância da tag serão tratadas ao integrar a aproximação.
 

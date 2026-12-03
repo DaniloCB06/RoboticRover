@@ -6,7 +6,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Optional
 
-from .protocol import Received
+from .protocol import ROVER_ACTIONS, Received
 
 ALLOWED_NEXT = {
     "SEGURO_ESPERA": {"BUSCA"},
@@ -119,7 +119,7 @@ class SimulatedController:
             return Decision(command_id, False, "manual_command_not_allowed_in_state", self.state)
         target = data.get("target", "rover")
         allowed = ({"SUBIR", "DESCER", "ESQUERDA", "DIREITA"} if target == "manipulator"
-                   else {"AVANCAR", "RECUAR", "ESQUERDA", "DIREITA"})
+                   else ROVER_ACTIONS)
         if data.get("take_control", False) or data["action"] not in allowed:
             return Decision(command_id, False, "action_target_mismatch", self.state)
         self.control_target = target

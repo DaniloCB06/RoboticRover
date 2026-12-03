@@ -13,7 +13,9 @@ MODES = frozenset({
     "SEGURO_ESPERA", "BUSCA", "APROXIMACAO", "AGUARDANDO_PEGA",
     "CAPTURA_MANUAL", "RETORNO", "DEPOSITO",
 })
-MANUAL_ACTIONS = frozenset({"AVANCAR", "RECUAR", "ESQUERDA", "DIREITA", "PARAR", "SUBIR", "DESCER"})
+ROVER_ACTIONS = frozenset({"AVANCAR", "RECUAR", "ESQUERDA", "DIREITA",
+                           "AVANCAR_ESQUERDA", "AVANCAR_DIREITA", "RECUAR_ESQUERDA", "RECUAR_DIREITA"})
+MANUAL_ACTIONS = ROVER_ACTIONS | {"PARAR", "SUBIR", "DESCER"}
 TOPICS = {
     "rover/cmd/modo": "mode_command",
     "rover/cmd/manual": "manual_command",

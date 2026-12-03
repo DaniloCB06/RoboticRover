@@ -10,7 +10,11 @@ import time
 
 MAX_FRAME = 128
 OPCODES = {"HELLO": 1, "ARM": 2, "WHEELS": 3, "STOP": 4, "DISARM": 5}
-DIRECTIONS = {"AVANCAR": (1, 1), "RECUAR": (-1, -1), "ESQUERDA": (-1, 1), "DIREITA": (1, -1)}
+DIRECTIONS = {
+    "AVANCAR": (1, 1), "RECUAR": (-1, -1), "ESQUERDA": (-1, 1), "DIREITA": (1, -1),
+    "AVANCAR_ESQUERDA": (.5, 1), "AVANCAR_DIREITA": (1, .5),
+    "RECUAR_ESQUERDA": (-.5, -1), "RECUAR_DIREITA": (-1, -.5),
+}
 
 
 class MotorError(RuntimeError):
@@ -159,8 +163,8 @@ class SerialMotors:
         if ttl < 1:
             raise MotorError("comando já expirado")
         started = self.clock()
-        left *= self.config.pwm * (-1 if self.config.invert_left else 1)
-        right *= self.config.pwm * (-1 if self.config.invert_right else 1)
+        left = round(left * self.config.pwm * (-1 if self.config.invert_left else 1))
+        right = round(right * self.config.pwm * (-1 if self.config.invert_right else 1))
         if self.left * left < 0 or self.right * right < 0:
             self.stop()
             self.sleep(.05)  # Intervalo provisório de bancada; medir sob carga.
