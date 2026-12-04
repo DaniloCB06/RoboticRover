@@ -18,6 +18,89 @@ class RoverNavigation:
             self.visited_tags = set(values)
         self.navigation_session = None
         self.target_tag = None
+        # Seguidor de AprilTag automático: só liga com ROVER_APRILTAG_APPROACH=1.
+        self._apriltag_enabled = os.getenv("ROVER_APRILTAG_APPROACH", "0") == "1"
+        self._apriltag_url = os.getenv("ROVER_CAMERA_SNAPSHOT_URL", "http://127.0.0.1:8080/snapshot.jpg")
+        self._apriltag_family = os.getenv("STATION_TAG_FAMILY", "tag25h9")
+        self._apriltag_last_run = 0.0
+        self._apriltag_detector = None
+        self._apriltag_seguidor = None
+
+    def _ler_tags_da_camera(self):
+        """Pega uma foto do camera.py (sem abrir a webcam de novo) e devolve as tags.
+
+        Retorna um dicionário {tag_id: (x, z)}.
+        """
+        import urllib.request
+        import cv2
+        import numpy
+        from pupil_apriltags import Detector
+        from vision.seguidor_apriltag_pi3 import CAMERA_PARAMS, TAMANHO_TAG_M
+
+        if self._apriltag_detector is None:
+            self._apriltag_detector = Detector(families=self._apriltag_family, nthreads=2)
+        with urllib.request.urlopen(self._apriltag_url, timeout=0.3) as resposta:
+            jpeg = resposta.read()
+        imagem = cv2.imdecode(numpy.frombuffer(jpeg, dtype=numpy.uint8), cv2.IMREAD_GRAYSCALE)
+        if imagem is None:
+            return {}
+        tags = self._apriltag_detector.detect(imagem, estimate_tag_pose=True,
+                                              camera_params=CAMERA_PARAMS, tag_size=TAMANHO_TAG_M)
+        poses = {}
+        for tag in tags:
+            t = tag.pose_t.flatten()
+            poses[int(tag.tag_id)] = (float(t[0]), float(t[2]))
+        return poses
+
+    def _run_apriltag_step(self, current):
+        """Um passo do seguidor: BUSCA acha a tag, APROXIMACAO anda até 15 cm."""
+        if not self._apriltag_enabled:
+            return
+        if current - self._apriltag_last_run < 0.10:
+            return
+        self._apriltag_last_run = current
+        if self.controller.state not in ("BUSCA", "APROXIMACAO"):
+            return
+        if not self.controller.station_ok(at=current):
+            return
+
+        from vision.seguidor_apriltag_pi3 import SeguidorAprilTag, calcular_pwm
+
+        try:
+            poses = self._ler_tags_da_camera()
+        except Exception:
+            poses = {}  # sem foto: conta como "não viu a tag"
+
+        if self.controller.state == "BUSCA":
+            for tag_id in poses:
+                if tag_id not in self.visited_tags:
+                    self.target_tag = tag_id
+                    self.controller.state = "APROXIMACAO"
+                    self._apriltag_seguidor = SeguidorAprilTag(controller=None)
+                    self._publish("rover/estado", "state", {"state": "APROXIMACAO",
+                                  "reason": "apriltag_target_found"}, simulated=self.motors is None)
+                    break
+            return
+
+        # Estado APROXIMACAO
+        if self._apriltag_seguidor is None:
+            self._apriltag_seguidor = SeguidorAprilTag(controller=None)
+        pose = poses.get(self.target_tag)
+        try:
+            if pose is not None and calcular_pwm(pose[0], pose[1])[2]:
+                self.complete_approach(self.target_tag, self.navigation_session)
+                return
+            pwm_esq, pwm_dir = self._apriltag_seguidor.atualizar(pose, agora=current)
+            if self.motors is None:
+                return
+            if (pwm_esq, pwm_dir) == (0, 0):
+                self._stop_motors()
+            else:
+                self.motors.set_wheels(pwm_esq, pwm_dir, 250)
+        except MotorError as exc:
+            self._motor_fault(exc)
+        except ValueError:
+            self._stop_motors()
 
     def _save_visits(self, values):
         self.visits_path.parent.mkdir(parents=True, exist_ok=True)

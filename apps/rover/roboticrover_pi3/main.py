@@ -67,6 +67,7 @@ class RoverMqtt(RoverNavigation):
                     }, simulated=False)
             except MotorError as exc:
                 self._motor_fault(exc)
+        self._run_apriltag_step(current)
 
     def _watchdog(self, current):
         expired = self.controller.watchdog(at=current)

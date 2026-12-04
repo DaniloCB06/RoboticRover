@@ -180,6 +180,38 @@ class SerialMotors:
         self._request("WHEELS", left, right, ttl)
         self.left, self.right = left, right
 
+    def set_wheels(self, left, right, duration_ms):
+        """Envia PWM direto para cada roda (usado pelo seguidor de AprilTag)."""
+        if self.fault:
+            raise MotorError(self.fault)
+        limite = self.config.pwm  # limite seguro de bancada
+        left = max(-limite, min(limite, int(left)))
+        right = max(-limite, min(limite, int(right)))
+        if self.config.invert_left:
+            left = -left
+        if self.config.invert_right:
+            right = -right
+        if left == 0 and right == 0:
+            self.stop()
+            return
+        ttl = min(self.config.lease_ms, duration_ms)
+        if ttl < 1:
+            raise MotorError("comando já expirado")
+        started = self.clock()
+        # Trocar de sentido exige parar antes (o Mega recusa inversão direta).
+        if self.left * left < 0 or self.right * right < 0:
+            self.stop()
+            self.sleep(.05)
+        if not self.armed:
+            self._request("ARM")
+        ttl -= int((self.clock() - started) * 1000)
+        if ttl < 1:
+            self.stop()
+            raise MotorError("comando expirou durante o rearme")
+        self.deadline = started + min(self.config.lease_ms, duration_ms) / 1000
+        self._request("WHEELS", left, right, ttl)
+        self.left, self.right = left, right
+
     def stop(self):
         self.deadline = 0
         self.left = self.right = 0

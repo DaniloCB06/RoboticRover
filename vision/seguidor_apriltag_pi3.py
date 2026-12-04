@@ -1,4 +1,4 @@
-"""Seguidor de AprilTag: faz o rover se aproximar da tag e parar a 15 cm.
+﻿"""Seguidor de AprilTag: faz o rover se aproximar da tag e parar a 15 cm.
 
 Ordem do que acontece (leia de cima para baixo):
   1. A câmera acha a tag e mede onde ela está (x = lado, z = frente).
@@ -8,6 +8,7 @@ Ordem do que acontece (leia de cima para baixo):
   4. O PWM vai por USB para o Arduino Mega (texto "esq,dir").
 """
 import math
+import os
 import time
 
 # ---------------- Medidas do rover (em metros) ----------------
@@ -31,6 +32,7 @@ PORTA_SERIAL = "/dev/ttyACM0"
 BAUD_RATE = 115200
 TAMANHO_TAG_M = 0.05
 CAMERA_PARAMS = [600.0, 600.0, 320.0, 240.0]  # fx, fy, cx, cy
+TAG_FAMILY = os.getenv("STATION_TAG_FAMILY", "tag25h9")  # familia oficial do projeto
 
 
 def vel_para_pwm(w_roda):
@@ -131,7 +133,7 @@ def main():
     camera = cv2.VideoCapture(0)
     camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-    detector = Detector(families="tag36h11", nthreads=2)
+    detector = Detector(families=TAG_FAMILY, nthreads=2)
     seguidor = SeguidorAprilTag()
 
     print("Seguidor iniciado. Ctrl+C para parar.")
