@@ -1,0 +1,11 @@
+[Unit]
+Description=RoboticRover - periodically check the arena Wi-Fi
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=20s
+AccuracySec=1s
+Unit=rover-arena-wifi.service
+
+[Install]
+WantedBy=timers.target

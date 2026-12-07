@@ -47,7 +47,7 @@ No Mac e na Pi, a credencial do `rover04` e `COMPETITION_HOST=192.168.50.3` já 
 
 ## Subir em terminais separados
 
-O servidor oficial é a Raspberry Pi 4 em `192.168.50.3`, na rede `ARENA-5G`. O Mac e a Pi do Rover estavam na `LabIoT` e não alcançaram o servidor nessa rede. A placa do Rover é uma Pi 3 Model B com Wi-Fi de 2,4 GHz e não detectou a `ARENA-5G`. Conecte o Mac à `ARENA-5G` e a Pi a uma porta Ethernet da rede da arena, ou a uma rede de 2,4 GHz da organização que tenha rota para o servidor e o Mac.
+O servidor oficial é a Raspberry Pi 4 em `192.168.50.3`, na rede `ARENA-5G`. Apesar do nome, a equipe confirmou que a rede também transmite em 2,4 GHz, compatível com a Pi 3 Model B. A política em [PI3_WIFI_ARENA.md](PI3_WIFI_ARENA.md) prioriza a arena e usa LabIoT quando ela não está ao alcance. As opções 3/4 de `inicia_comunicacao.py` selecionam somente LabIoT/ARENA-5G na Pi. Para competição, conecte o Mac à rede que alcança a Pi e o servidor.
 
 Depois da troca, anote o IP novo da Pi (`hostname -I`) e o IP Wi-Fi do Mac (`ipconfig getifaddr en0`, se `en0` for o Wi-Fi). Nos exemplos, `IP_PI` e `IP_MAC` são esses endereços; `IP_SERVIDOR` é `192.168.50.3`.
 

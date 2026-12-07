@@ -165,6 +165,10 @@ Para subir **toda a estação-base e a Raspberry Pi 3** (Mosquitto, Node-RED/Das
 O menu solicitará:
 - **`1`** — Servidor do professor não é alcançável (**comunicação local**).
 - **`2`** — Servidor do professor é alcançável (**modo competição `rover04`**; requer `.env` configurado com `COMPETITION_HOST`, `COMPETITION_TEAM` e `COMPETITION_PASSWORD`).
+- **`3`** — Conectar somente a Pi à **LabIoT**, sem iniciar os serviços do Rover.
+- **`4`** — Conectar somente a Pi à **ARENA-5G**, sem iniciar os serviços do Rover.
+
+No modo automático de rede, a Pi prioriza **ARENA-5G** e usa **LabIoT** como fallback. As opções 3/4 fixam a escolha até reiniciar ou voltar ao automático. Exigem a instalação única do serviço de rede na Pi; veja [PI3_WIFI_ARENA.md](docs/PI3_WIFI_ARENA.md).
 
 Opções úteis:
 ```bash

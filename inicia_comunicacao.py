@@ -145,12 +145,14 @@ def choose_mode(value=None):
         return int(value)
     print("1 = servidor do professor não é alcançável (comunicação local)")
     print("2 = servidor do professor é alcançável (modo competição)")
+    print("3 = conectar somente o Wi-Fi da Pi à LabIoT")
+    print("4 = conectar somente o Wi-Fi da Pi à ARENA-5G")
     print("O servidor pode funcionar sem internet; a opção 2 exige acesso pela rede local.")
     while True:
-        value = input("Escolha 1 ou 2: ").strip()
-        if value in ("1", "2"):
+        value = input("Escolha 1, 2, 3 ou 4: ").strip()
+        if value in ("1", "2", "3", "4"):
             return int(value)
-        print("Digite apenas 1 ou 2.")
+        print("Digite apenas 1, 2, 3 ou 4.")
 
 
 def port_free(port, kind=socket.SOCK_STREAM):
@@ -295,6 +297,45 @@ class Launcher:
                 raise RuntimeError("A Pi não alcança o broker do professor. Verifique a rede ou use o modo 1.")
         print(f"IP do Mac para o vídeo: {mac_ip}; IP da Pi: {info['connection'][2]}", flush=True)
         return mac_ip
+
+    def select_wifi(self, selected):
+        helper = ["sudo", "-n", "/usr/bin/python3", "-I",
+                  "/usr/local/libexec/roboticrover/arena_wifi.py", "--select", selected]
+        name = "LabIoT" if selected == "lab" else "ARENA-5G"
+        print(f"Solicitando {name} na Pi. Uma troca de rede pode interromper este SSH.", flush=True)
+        process = subprocess.Popen(self.ssh() + [shlex.join(helper)], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                   start_new_session=True)
+        try:
+            output, _ = process.communicate(timeout=45)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                output, _ = process.communicate(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                output, _ = process.communicate()
+        records = []
+        for line in output.splitlines():
+            try:
+                record = json.loads(line)
+                if isinstance(record, dict):
+                    records.append(record)
+            except ValueError:
+                pass
+        errors = [record["error"] for record in records if record.get("error")]
+        if errors:
+            raise RuntimeError(errors[-1])
+        confirmed = next((record for record in reversed(records) if record.get("connected")), None)
+        if confirmed:
+            print("Rede da Pi confirmada: " + confirmed["ssid"] + " · " + confirmed.get("address", ""), flush=True)
+        elif any(record.get("accepted") for record in records):
+            print("A Pi aceitou a troca, mas o SSH encerrou antes da confirmação.\n"
+                  f"Conecte o Mac à {name} e reconecte a puc.local para conferir o novo endereço.", flush=True)
+        else:
+            raise RuntimeError("Não foi possível selecionar o Wi-Fi. Instale primeiro infra/network na Pi "
+                               "com sudo e autorize o usuário do SSH. " + output.strip()[-600:])
+        print("A escolha vale até reiniciar a Pi ou selecionar auto. Nenhum serviço do Rover foi iniciado.", flush=True)
 
     def ensure_running(self, *, check_remote=True):
         for name, process in self.processes:
@@ -511,6 +552,29 @@ class Launcher:
         print("Processos do Mac encerrados.", flush=True)
 
 
+def select_wifi_only(args, mode):
+    selected = "lab" if mode == 3 else "arena"
+    helper = ["sudo", "-n", "/usr/bin/python3", "-I",
+              "/usr/local/libexec/roboticrover/arena_wifi.py", "--select", selected]
+    if args.dry_run:
+        print("Pi / somente rede: " + shlex.join(helper))
+        return
+    if not shutil.which("ssh"):
+        raise RuntimeError("Comando necessário não encontrado: ssh")
+    RUNTIME.mkdir(exist_ok=True)
+    with (RUNTIME / "inicia_comunicacao.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("Encerre a execução de comunicação antes de trocar a rede da Pi.") from exc
+        launcher = Launcher(args, mode, {})
+        try:
+            launcher.connect()
+            launcher.select_wifi(selected)
+        finally:
+            launcher.close()
+
+
 def main():
     if not PYTHON.exists():
         raise SystemExit("Ambiente Python ausente: prepare .venv na raiz do projeto.")
@@ -521,7 +585,8 @@ def main():
 
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("1", "2"), help="Pula o menu: 1 local, 2 professor")
+    parser.add_argument("--mode", choices=("1", "2", "3", "4"),
+                        help="Pula o menu: 1 local, 2 professor, 3 Wi-Fi LabIoT, 4 Wi-Fi ARENA-5G")
     parser.add_argument("--pi", default=os.getenv("ROVER_SSH", "puc@puc.local"))
     parser.add_argument("--pi-dir", default="/home/puc/RoboticRover")
     parser.add_argument("--mac-ip", help="IPv4 do Mac; por padrão é obtido da sessão SSH")
@@ -537,12 +602,15 @@ def main():
         parser.error("Use --pi usuario@IP ou usuario@hostname")
     if not args.pi_dir.startswith("/") or any(char in args.pi_dir for char in "\n\r\0"):
         parser.error("--pi-dir deve ser um caminho absoluto válido")
+    mode = choose_mode(args.mode)
+    if mode in (3, 4):
+        select_wifi_only(args, mode)
+        return
     from roboticrover_pi3.motors import MotorConfig
     try:
         MotorConfig(backend=args.motor_backend, port=args.serial_port, pwm=args.motor_pwm)
     except ValueError as exc:
         parser.error(str(exc))
-    mode = choose_mode(args.mode)
     arena = (Arena.from_env() if mode == 2 else
              Arena(os.getenv("COMPETITION_HOST") or "127.0.0.1", os.getenv("COMPETITION_TEAM") or "rover04",
                    os.getenv("COMPETITION_PASSWORD") or secrets.token_urlsafe(24)))

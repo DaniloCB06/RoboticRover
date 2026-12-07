@@ -11,9 +11,13 @@ O menu solicita:
 ```text
 1 = servidor do professor não é alcançável (comunicação local)
 2 = servidor do professor é alcançável (modo competição)
+3 = conectar somente o Wi-Fi da Pi à LabIoT
+4 = conectar somente o Wi-Fi da Pi à ARENA-5G
 ```
 
-O modo 2 depende somente de acesso ao MQTT e ao WHIP do professor pela rede local. O professor pode estar sem internet. Se o Wi-Fi dele estiver desligado e não houver outro caminho pela rede (por exemplo, Ethernet), use o modo 1. O programa não consulta sites externos, não baixa pacotes e não troca o Wi-Fi de nenhuma máquina.
+O modo 2 depende somente de acesso ao MQTT e ao WHIP do professor pela rede local. O professor pode estar sem internet. Se o Wi-Fi dele estiver desligado e não houver outro caminho pela rede (por exemplo, Ethernet), use o modo 1. Os modos 1 e 2 não consultam sites externos, não baixam pacotes e não trocam o Wi-Fi de nenhuma máquina.
+
+As opções **3** e **4** alteram somente a rede da Pi e encerram, sem iniciar os serviços do Rover. Exigem a instalação única de `infra/network` com sudo na Pi. A seleção manual vale até reiniciar ou voltar ao automático; se a rede escolhida estiver fora de alcance, a conexão atual é preservada. No automático, a Pi prioriza ARENA-5G e usa LabIoT como fallback. A instalação, as permissões restritas e a restauração estão em [PI3_WIFI_ARENA.md](PI3_WIFI_ARENA.md).
 
 Por padrão, o script conecta a `puc@puc.local`, solicita a senha SSH no próprio terminal e obtém o IP do Mac pela conexão. Não é necessário preparar uma sessão SSH compartilhada. Para informar o endereço atual da Pi:
 
