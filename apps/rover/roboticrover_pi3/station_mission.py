@@ -157,18 +157,17 @@ class StationMission:
                 self.search_desired = self.desired_artifact
             self.search_id = (f"{self.navigation_session}:tag:{self.target_tag}" if self.navigation_session
                               and self.target_tag is not None else uuid.uuid4().hex)
-            self.enabled = True
         self.mode, self.manual_enabled = mode, manual
+        self.enabled = bool(next_manual)
         self.state_timestamp = stamp
         self.last_rover = time.monotonic()
 
     def set_enabled(self, enabled):
         with self.lock:
-            if enabled and not self.manual_phase():
-                raise ValueError("A identificação de peças só pode ser ligada na fase manual")
-            if enabled != self.enabled:
-                self.enabled = enabled
-                self.invalidate()
+            if not enabled:
+                raise ValueError("A identificação é automática no manual; o botão da dashboard controla somente as caixas")
+            if not self.manual_phase():
+                raise ValueError("A identificação de peças funciona somente na fase manual")
         return self.status()
 
     def configure_desired(self, artifact):

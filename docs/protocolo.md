@@ -131,7 +131,7 @@ credenciais e TLS antes de conectar o Rover pela rede.
 
 A estação confirma a peça em três quadros distintos, apenas no manual autorizado.
 A identificação liga automaticamente ao entrar no manual, com carregamento do modelo
-independente da chegada de quadros, e pode ser desligada pelo alternador do player.
+independente da chegada de quadros, e continua ativa mesmo com as caixas ocultas no player.
 A seleção desejada é fixada no início da busca; a publicação usa a identificação
 real e sua confiança, mesmo quando o objeto é indesejável. A última peça confirmada
 é salva e outra classe reconhecida substitui o resultado, habilitando nova publicação.
@@ -168,7 +168,7 @@ próxima e movimentação de aproximação não foram implementadas nesta entreg
 
 A estação mantém a última identificação (`last_detection`), solicitações e seleção
 em `.runtime/vision-publications.json`. O resultado é salvo antes de qualquer
-publicação, permanece entre etapas/reinícios e não é apagado ao desligar a inferência.
+publicação, permanece entre etapas/reinícios e não é apagado ao ocultar as caixas.
 Atualizar a última peça não modifica solicitações anteriores. O PUBACK só atualiza
 o status da peça exibida quando corresponde à mesma identificação.
 Depois de solicitado, o envio pode aguardar a reconexão; o timestamp é gerado na

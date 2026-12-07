@@ -50,14 +50,30 @@ Na tração USB, 100% corresponde a `MOTOR_PWM`, sem ampliar o limite configurad
 
 ## Missão, identificação manual e publicação
 
+A detecção AprilTag inicia **automaticamente** em **BUSCA** e **APROXIMACAO**,
+com o Rover conectado, e para ao sair dessas fases. O YOLO inicia automaticamente
+no manual autorizado. Na **Visão Rover**, **Caixas AprilTag** mostra/oculta caixas,
+IDs e distâncias; **Caixas das peças** mostra/oculta as marcações do YOLO. Esses
+botões não interrompem os detectores: a identificação e a atualização da última
+peça continuam mesmo com as caixas ocultas. As preferências visuais começam
+ligadas e ficam salvas separadamente no navegador. Essa opção não inicia o
+seguidor nem publica uma identificação de peça. Instalação e limites de
+calibração estão em [AprilTags na dashboard](../vision/README.md#apriltags-na-dashboard-da-estação).
+
+O novo `vision/calibrate_camera.py` salva intrínsecos em
+`.runtime/camera-calibration.json`, reutilizados sem imagens nas próximas
+inicializações. O `main_tracker.py` antigo não salvava sua calibração; sem um
+arquivo recuperável, é preciso processar as imagens novamente. O tamanho de tag
+de 5 cm e os intrínsecos fixos são provisórios até conferência física.
+
 O iniciador sobe o serviço `roboticrover_pi3.station_vision` no Mac. A Pi transmite a câmera e continua responsável pela autorização e pela tração manual. A busca física, a seleção automática da AprilTag mais próxima e a aproximação ainda serão integradas; clicar em BUSCA prepara o ciclo, mas não movimenta o Rover. A família definida para essa futura integração é `tag25h9`.
 
 ### Operação atual
 
 1. Abra **Busca ⚙** no cartão **Velocidade** e escolha a **Peça da próxima busca** no dropdown. A opção **Qualquer peça** aceita qualquer classe conhecida. A seleção fica salva na estação e é fixada para o ciclo ao entrar em BUSCA.
 2. Clique em **BUSCA** para preparar o ciclo. Como a aproximação ainda não está implementada, entre em **MANUAL** pelo botão ou por Espaço. A estação pede PARAR com `take_control: true`, aguarda a autorização do Rover e então solicita `CAPTURA_MANUAL`.
-3. Ao entrar no manual, a **Identificação de peças liga automaticamente** e o modelo é carregado na estação, mesmo antes de chegar o primeiro quadro. O alternador no canto inferior esquerdo permite desligá-la e religá-la. YOLO roda apenas na estação e só infere enquanto a fase manual está autorizada. Há um quadro mais recente disponível e uma inferência em andamento, sem acumular fila. A câmera da arena permanece independente.
-4. Após reconhecer uma única classe em três quadros distintos, a estação salva a última peça identificada e habilita **Publicar artefato**. Outra classe confirmada substitui a peça salva e habilita uma nova publicação, inclusive se a anterior já tiver sido enviada. A ausência momentânea da peça na imagem ou o desligamento da inferência não apaga o resultado salvo. O cartão **Estado atual** mostra a peça traduzida e a confiança: verde com **(Desejada)** quando corresponde à escolha do ciclo; vermelho com **(Indesejável)** quando difere. A classe efetivamente identificada é publicada, inclusive quando indesejável; a seleção do dropdown nunca substitui o resultado do modelo.
+3. Ao entrar no manual, a **Identificação de peças liga automaticamente** e o modelo é carregado na estação, mesmo antes de chegar o primeiro quadro. O alternador **Caixas das peças**, no canto inferior esquerdo, controla somente a visualização; ocultar caixas não pausa o modelo. YOLO roda apenas na estação e só infere enquanto a fase manual está autorizada. Há um quadro mais recente disponível e uma inferência em andamento, sem acumular fila. A câmera da arena permanece independente.
+4. Após reconhecer uma única classe em três quadros distintos, a estação salva a última peça identificada e habilita **Publicar artefato**. Outra classe confirmada substitui a peça salva e habilita uma nova publicação, inclusive se a anterior já tiver sido enviada. A ausência momentânea da peça na imagem ou a ocultação das caixas não apaga o resultado salvo. O cartão **Estado atual** mostra a peça traduzida e a confiança: verde com **(Desejada)** quando corresponde à escolha do ciclo; vermelho com **(Indesejável)** quando difere. A classe efetivamente identificada é publicada, inclusive quando indesejável; a seleção do dropdown nunca substitui o resultado do modelo.
 5. Clique em **Publicar artefato** para solicitar o envio. No modo local, o botão se chama **Registrar identificação (local)** e não contata o professor. Se sair do manual para BUSCA, ESPERA ou outra etapa sem clicar, a última identificação confirmada é solicitada automaticamente. Se nunca houve identificação válida, o log informa que não há artefato para publicar; nenhuma classe é inventada.
 
 Soltar teclas, parar as rodas e alternar entre Rover e braço preservam a fase manual. Assim, esses comandos não publicam a identificação prematuramente. ESPERA termina a fase e revoga a autorização; MANUAL solicita a sequência de parada e autorização novamente. Cada nova sessão manual liga a inferência automaticamente. Recarregar a página preserva a sessão do servidor; reiniciar a estação restaura a última peça salva.
@@ -72,7 +88,7 @@ No modo 2, a estação publica diretamente em `rover/<COMPETITION_TEAM>/detectio
 
 O exemplo ilustra o formato. O serviço gera `ts` no momento do envio e usa a menor confiança dos três quadros. `tag` só é incluída quando o Rover informou um alvo; entrar manualmente sem uma tag não inventa numeração. Cada solicitação guarda uma cópia da peça e da confiança no momento do clique ou do envio automático. Reconhecer outra classe atualiza a última peça salva, mas não altera mensagens já solicitadas ou enviadas. Enquanto continuar a mesma classe no mesmo contexto de busca/manual, novos quadros e oscilações de confiança não habilitam reenvios. O cartão pode atualizar a confiança atual; o tooltip preserva a confiança usada na publicação anterior.
 
-A última peça confirmada, sua confiança, o alvo/contexto, as solicitações e a escolha da próxima peça ficam em `.runtime/vision-publications.json` no Mac. A identificação é gravada antes da publicação e continua salva ao trocar de etapa, desligar a inferência ou reiniciar a estação. A chave `last_detection` mantém o resultado mais recente separadamente do histórico de envios. Sem conexão com o professor, a solicitação aguarda a conexão e o `arena/state` da rodada. Solicitações associadas a outra rodada são canceladas; não são reaproveitadas na rodada seguinte. Uma publicação aceita para envio pelo MQTT usa expiração de oito segundos. Se o processo reiniciar antes de conhecer o resultado do envio, ela aparece como **Envio sem confirmação**, sem retransmissão automática pela aplicação para evitar duplicação.
+A última peça confirmada, sua confiança, o alvo/contexto, as solicitações e a escolha da próxima peça ficam em `.runtime/vision-publications.json` no Mac. A identificação é gravada antes da publicação e continua salva ao trocar de etapa, ocultar as caixas ou reiniciar a estação. A chave `last_detection` mantém o resultado mais recente separadamente do histórico de envios. Sem conexão com o professor, a solicitação aguarda a conexão e o `arena/state` da rodada. Solicitações associadas a outra rodada são canceladas; não são reaproveitadas na rodada seguinte. Uma publicação aceita para envio pelo MQTT usa expiração de oito segundos. Se o processo reiniciar antes de conhecer o resultado do envio, ela aparece como **Envio sem confirmação**, sem retransmissão automática pela aplicação para evitar duplicação.
 
 O cartão e os logs distinguem **Pronto para publicar**, **Publicação aguardando servidor**, **Aguardando confirmação** e **Recebido pelo broker do professor**. O PUBACK confirma o recebimento pelo broker, não pontuação do juiz. A Pi também observa `rover/<id>/detection` para atualizar seu estado de identificação quando a tag corresponde ao alvo atual. Todos os tópicos externos da equipe permanecem em `rover/<id>/#`.
 
@@ -88,10 +104,11 @@ A API da dashboard mantém `GET /api/rover/vision` e aceita os seguintes corpos 
 
 | Operação | JSON |
 | --- | --- |
-| Ligar/desligar YOLO no manual | `{"enabled":true}` / `{"enabled":false}` |
 | Escolher peça da próxima busca | `{"action":"select","artifact":"cilindro"}`; `null` aceita qualquer peça |
 | Publicar identificação confirmada | `{"action":"publish"}` |
 | Solicitar limpeza das visitadas | `{"action":"clear_visits"}` |
+
+Os detectores são automáticos por fase. Os POST legados com `enabled:false` retornam HTTP 409; `enabled:true` é aceito somente na fase correspondente, sem alterar a ativação automática. Os botões de caixas apenas alteram a visualização local e não chamam a API.
 
 ### Classes e preparação
 

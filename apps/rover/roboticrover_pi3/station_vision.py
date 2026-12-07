@@ -1,4 +1,4 @@
-"""Live YOLO inference on the base station's WHEP stream; never controls motors."""
+"""Phase-gated YOLO and AprilTag processing on the station's WHEP stream."""
 from __future__ import annotations
 
 import argparse
@@ -23,6 +23,7 @@ from .competition import ARTIFACT_LABELS, ARTIFACTS, Arena, load_competition_env
 from .competition_video import NoRedirect
 from .protocol import envelope, parse_time
 from .station_mission import StationMission
+from .station_apriltag import AprilTagDetector
 
 LOG = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
@@ -52,9 +53,13 @@ class StationVision(StationMission):
         self.model_error = None
         self.video_error = None
         self.loading = False
+        self.apriltag_detector = None
+        self.apriltag_loading = False
+        self.apriltag_error = None
         self.labels = dict(ARTIFACT_LABELS if labels is None else labels)
         self.search_id = uuid.uuid4().hex
         self.candidate = []
+        self.tag_result = None
         self.detection = None
         self.round_id = None
         self.arena = arena
@@ -72,11 +77,26 @@ class StationVision(StationMission):
         self.mqtt.on_message = self.on_message
         self._init_mission()
 
+    def apriltag_allowed(self):
+        return self.mode in {"BUSCA", "APROXIMACAO"} and self.online and time.monotonic() - self.last_rover < MAX_ROVER_AGE
+
+    def apriltag_eligible(self):
+        return self.apriltag_allowed()
+
+    def set_apriltag_enabled(self, enabled):
+        with self.lock:
+            if not enabled:
+                raise ValueError("AprilTag é automático em Busca/Aproximação; o botão da dashboard controla somente as caixas")
+            if not self.apriltag_allowed():
+                raise ValueError("AprilTag funciona somente em Busca/Aproximação com o Rover conectado")
+        return self.status()
+
     def invalidate(self):
         self.generation += 1
         self.result = None
         self.latest = None
         self.candidate = []
+        self.tag_result = None
 
     def on_server_connect(self, client, userdata, flags, reason, properties):
         with self.lock:
@@ -126,6 +146,8 @@ class StationVision(StationMission):
                 return
             with self.lock:
                 self.apply_rover_packet(packet, msg.retain)
+                if not self.apriltag_allowed():
+                    self.tag_result = None
         except (ValueError, TypeError, RecursionError):
             LOG.warning("Envelope de visão inválido ignorado")
 
@@ -138,9 +160,7 @@ class StationVision(StationMission):
             result = self.result
             if not eligible or not video_online or (result and now - result["received_at"] > MAX_FRAME_AGE):
                 result = None
-            if not self.enabled:
-                reason = "Detecção desligada"
-            elif not self.online or now - self.last_rover >= MAX_ROVER_AGE:
+            if not self.online or now - self.last_rover >= MAX_ROVER_AGE:
                 reason = "Aguardando conexão com o Rover"
             elif not eligible:
                 reason = "Pausada · disponível na fase manual"
@@ -154,15 +174,100 @@ class StationVision(StationMission):
                 reason = "Analisando imagem…"
             else:
                 reason = "Detecção ativa · " + str(len(result["boxes"])) + " objeto(s)"
-            return {"enabled": self.enabled, "eligible": eligible,
+            return {"enabled": self.enabled, "automatic": True, "eligible": eligible,
                     "active": eligible and video_online and self.model is not None and not self.model_error,
                     "mode": self.mode, "source": self.source, "reason": reason, "camera_url": self.camera_url,
                     "video_error": self.video_error, "model_ready": self.model is not None,
                     "competition_enabled": self.remote is not None, "server_connected": self.server_connected,
+                    "apriltag": self.apriltag_status(now, video_online),
                     **self.mission_status(),
                     "generation": self.generation,
                     "result": ({key: value for key, value in result.items() if key != "received_at"}
                                | {"age_ms": round((now - result["received_at"]) * 1000)}) if result else None}
+
+    def apriltag_status(self, now, video_online):
+        eligible = self.apriltag_eligible()
+        result = self.tag_result
+        if not eligible or not video_online or (result and now - result["received_at"] > MAX_FRAME_AGE):
+            result = None
+        if not self.apriltag_allowed():
+            reason = "Disponível somente em Busca e Aproximação com o Rover conectado"
+        elif self.apriltag_error:
+            reason = self.apriltag_error
+        elif self.apriltag_loading:
+            reason = "Carregando detector AprilTag…"
+        elif not video_online:
+            reason = "Aguardando vídeo do Rover"
+        elif not result:
+            reason = "Procurando AprilTags…"
+        else:
+            reason = str(len(result["boxes"])) + " AprilTag(s)"
+            if not self.apriltag_detector.calibrated:
+                reason += " · distância estimada, câmera sem calibração salva"
+        detector = self.apriltag_detector
+        return {"enabled": eligible, "automatic": True, "allowed": self.apriltag_allowed(), "eligible": eligible,
+                "active": eligible and video_online and detector is not None and not self.apriltag_error,
+                "reason": reason, "family": self.tag_family, "calibrated": bool(detector and detector.calibrated),
+                "tag_size_m": detector.tag_size_m if detector else None,
+                "result": ({key: value for key, value in result.items() if key != "received_at"}
+                           | {"age_ms": round((now - result["received_at"]) * 1000)}) if result else None}
+
+    def detect_apriltags(self, frame, generation):
+        with self.lock:
+            if not self.apriltag_eligible() or generation != self.generation:
+                return None
+            detector = self.apriltag_detector
+        if detector is None:
+            detector = AprilTagDetector(self.tag_family)
+        # Serialize the native call with phase/toggle updates; recheck after imports.
+        with self.lock:
+            if not self.apriltag_eligible() or generation != self.generation:
+                return None
+            self.apriltag_detector = detector
+            return detector.detect(frame)
+
+    async def infer_apriltags(self, stopped):
+        processed = None
+        retry_at = 0.0
+        while not stopped.is_set():
+            with self.lock:
+                frame, generation = self.latest, self.generation
+                eligible = self.apriltag_eligible()
+                if not eligible:
+                    self.tag_result = None
+                ready = (eligible and frame and (generation, frame[0]) != processed
+                         and time.monotonic() - frame[1] < MAX_FRAME_AGE and time.monotonic() >= retry_at)
+                if ready:
+                    self.apriltag_loading = self.apriltag_detector is None
+            if not ready:
+                await asyncio.sleep(.03)
+                continue
+            processed = (generation, frame[0])
+            started = time.monotonic()
+            try:
+                boxes = await asyncio.to_thread(self.detect_apriltags, frame[2], generation)
+                with self.lock:
+                    if boxes is not None and self.apriltag_eligible() and generation == self.generation:
+                        self.apriltag_error = None
+                        self.tag_result = {"frame_id": frame[0], "received_at": frame[1],
+                                           "width": frame[2].width, "height": frame[2].height,
+                                           "inference_ms": round((time.monotonic() - started) * 1000), "boxes": boxes}
+            except Exception as exc:
+                LOG.exception("Detecção AprilTag indisponível")
+                with self.lock:
+                    if generation == self.generation:
+                        self.tag_result = None
+                        if isinstance(exc, ImportError):
+                            self.apriltag_error = "Instale competition-apriltag na estação"
+                        elif isinstance(exc, (OSError, ValueError, KeyError, TypeError)):
+                            self.apriltag_error = "Confira tamanho/calibração AprilTag · " + str(exc)[:180]
+                        else:
+                            self.apriltag_error = "Falha no detector AprilTag · consulte o log de visão"
+                retry_at = time.monotonic() + 10
+            finally:
+                with self.lock:
+                    self.apriltag_loading = False
+            await asyncio.sleep(.03)
 
     def load_model(self):
         if self.model is None:
@@ -370,6 +475,8 @@ def handler_for(vision):
                     result = vision.configure_desired(body.get("artifact"))
                 elif action == "clear_visits":
                     result = vision.clear_visits()
+                elif action == "apriltag" and type(body.get("enabled")) is bool:
+                    result = vision.set_apriltag_enabled(body["enabled"])
                 elif action == "inference" and type(body.get("enabled")) is bool:
                     result = vision.set_enabled(body["enabled"])
                 else:
@@ -399,7 +506,8 @@ async def run(vision, port):
     if vision.remote is not None:
         vision.remote.connect_async(vision.arena.host, vision.arena.port, keepalive=5)
         vision.remote.loop_start()
-    tasks = [asyncio.create_task(vision.receive(stopped)), asyncio.create_task(vision.infer(stopped))]
+    tasks = [asyncio.create_task(vision.receive(stopped)), asyncio.create_task(vision.infer(stopped)),
+             asyncio.create_task(vision.infer_apriltags(stopped))]
     stop_task = asyncio.create_task(stopped.wait())
     try:
         done, _ = await asyncio.wait([stop_task, *tasks], return_when=asyncio.FIRST_COMPLETED)

@@ -20,6 +20,11 @@ competition-vision = [
     "opencv-python>=4.8,<4.12; platform_system == 'Darwin' and platform_machine == 'x86_64'",
 ]
 motor-control = ["pyserial==3.5"]
+competition-apriltag = [
+    "pupil-apriltags>=1.0.4,<2",
+    "numpy>=1.26.4,<2; platform_system == 'Darwin' and platform_machine == 'x86_64'",
+    "opencv-python>=4.8,<4.12",
+]
 
 [project.scripts]
 rover-sim = "rover.__main__:main"
