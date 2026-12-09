@@ -190,7 +190,7 @@
           <video id="arenaVideo" autoplay playsinline muted hidden></video>
           <img id="arenaImage" alt="Imagem da câmera da Arena" hidden>
           <iframe id="arenaFrame" title="Vídeo da câmera da Arena" allow="autoplay; fullscreen" hidden></iframe>
-          <div class="camera-empty" id="arenaEmpty"><span class="crosshair" aria-hidden="true">⌖</span><strong id="arenaEmptyTitle">Visão Arena</strong><p id="arenaEmptyMessage">Configure a câmera para receber o vídeo.</p></div>
+          <div class="camera-empty" id="arenaEmpty"><span class="crosshair" aria-hidden="true">⌖</span><strong id="arenaEmptyTitle">Visão Arena</strong><p id="arenaEmptyMessage">Conectando à câmera da Arena…</p></div>
         </div>
         <span class="camera-state" id="arenaStatus" role="status">Vídeo não conectado</span>
       </section>
@@ -207,7 +207,7 @@
           <img id="cameraImage" alt="Imagem da câmera do Rover" hidden>
           <iframe id="cameraFrame" title="Vídeo da câmera do Rover" allow="autoplay; fullscreen" hidden></iframe>
           <canvas class="vision-overlay" id="visionOverlay" aria-hidden="true" hidden></canvas>
-          <div class="camera-empty" id="cameraEmpty"><span class="crosshair" aria-hidden="true">⌖</span><strong id="cameraEmptyTitle">Visão Rover</strong><p id="cameraEmptyMessage">Configure a câmera para receber o vídeo.</p></div>
+          <div class="camera-empty" id="cameraEmpty"><span class="crosshair" aria-hidden="true">⌖</span><strong id="cameraEmptyTitle">Visão Rover</strong><p id="cameraEmptyMessage">Conectando à câmera do Rover…</p></div>
         </div>
         <div class="vision-controls" id="visionControls">
           <div class="vision-group">
@@ -275,7 +275,7 @@
   <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Como entrar no manual?</strong> Clique em MANUAL para solicitar parada e autorização ao Rover. A busca física e a aproximação serão integradas posteriormente; seus estados não movimentam o Rover nesta entrega. Durante BUSCA e APROXIMAÇÃO, o direcional permanece bloqueado.</p><p><strong>Identificação e publicação:</strong> abra Busca ⚙ no cartão Velocidade para escolher a peça da próxima busca. Ao entrar no manual, a identificação liga automaticamente. Caixas das peças mostra ou oculta apenas as marcações, sem parar o modelo. Em BUSCA e APROXIMAÇÃO, AprilTag também roda automaticamente; Caixas AprilTag controla apenas as caixas, IDs e distâncias. A última peça confirmada fica salva e é substituída quando outra peça é reconhecida. A peça confirmada aparece em verde como Desejada ou em vermelho como Indesejável. Publique pelo botão; se sair do manual com uma identificação confirmada ainda não publicada, a estação solicita o envio automaticamente.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> gira no próprio eixo à esquerda; <kbd>D</kbd> / <kbd>→</kbd> gira no próprio eixo à direita. Os ícones curvos representam esses giros. As quatro setas diagonais na tela fazem curvas para frente ou de ré; segure para mover e solte para parar.</p><p><strong>Controlar braço:</strong> use o alternador no canto superior direito. <kbd>W</kbd> / <kbd>↑</kbd> solicita subir; <kbd>S</kbd> / <kbd>↓</kbd> solicita descer; <kbd>A</kbd> / <kbd>←</kbd> e <kbd>D</kbd> / <kbd>→</kbd> solicitam deslocamento lateral do braço. Os comandos são identificados como manipulador e não acionam as rodas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação dos motores depende da habilitação explícita da tração USB e do firmware compatível no Mega; o padrão continua em simulação. O braço ainda depende de integração e calibração física, incluindo captura e soltura.</p></div></section></div>
   <div class="modal-backdrop" id="detailsModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="detailsTitle" tabindex="-1"><div class="modal-header"><h2 id="detailsTitle">Detalhes do evento</h2><button class="quiet-button" data-close type="button" aria-label="Fechar detalhes">Fechar ✕</button></div><pre id="eventDetails"></pre></section></div>
   <div class="modal-backdrop" id="telemetryModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="telemetryTitle" tabindex="-1"><div class="modal-header"><h2 id="telemetryTitle">Bateria e temperatura</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="metric-grid"><div class="metric-card"><span class="eyebrow">Bateria</span><div class="metric-value" id="batteryValue">— %</div><canvas id="batteryChart" width="560" height="180" aria-label="Histórico da bateria"></canvas><small id="batterySummary">Sem amostras</small></div><div class="metric-card"><span class="eyebrow">Temperatura</span><div class="metric-value" id="temperatureValue">— °C</div><canvas id="temperatureChart" width="560" height="180" aria-label="Histórico da temperatura"></canvas><small id="temperatureSummary">Sem amostras</small></div></div><p class="source-note" id="telemetrySource">Telemetria MQTT · aguardando dados</p></section></div>
-  <div class="modal-backdrop" id="cameraModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="cameraTitle" tabindex="-1"><div class="modal-header"><h2 id="cameraTitle">Configurar câmera</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><form id="cameraForm"><label class="field">Transmissão<select id="cameraProtocol"><option value="mjpeg">MJPEG HTTP</option><option value="webrtc">WebRTC (WHEP)</option><option value="iframe">Player WebRTC</option></select></label><label class="field">Endereço do vídeo<input id="cameraUrl" type="url" placeholder="http://192.168.1.50:8080/?action=stream" required></label><button class="primary" type="submit">Conectar câmera</button><button class="quiet-button" id="disconnectCamera" type="button">Desconectar</button></form></section></div>
+  <div class="modal-backdrop" id="cameraModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="cameraTitle" tabindex="-1"><div class="modal-header"><h2 id="cameraTitle">Configurar câmera</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><p>As duas câmeras conectam automaticamente. Ajustes manuais e pausas valem somente nesta página; ao recarregar, a conexão volta ao automático.</p><button class="quiet-button" id="automaticCamera" type="button">Usar conexão automática</button><form id="cameraForm"><label class="field">Transmissão<select id="cameraProtocol"><option value="mjpeg">MJPEG HTTP</option><option value="webrtc">WebRTC (WHEP)</option><option value="iframe">Player WebRTC</option></select></label><label class="field">Endereço do vídeo<input id="cameraUrl" type="url" placeholder="http://192.168.1.50:8080/?action=stream" required></label><button class="primary" type="submit">Conectar câmera</button><button class="quiet-button" id="disconnectCamera" type="button">Pausar nesta página</button></form></section></div>
   <script>
   (() => {
     'use strict';
@@ -283,8 +283,8 @@
     const labels = {SEGURO_ESPERA:'Espera',BUSCA:'Busca',APROXIMACAO:'Aproximação',AGUARDANDO_PEGA:'Aguardando captura',CAPTURA_MANUAL:'Manual',RETORNO:'Retorno',DEPOSITO:'Depósito'};
     const diagonalActions = new Set(['AVANCAR_ESQUERDA','AVANCAR_DIREITA','RECUAR_ESQUERDA','RECUAR_DIREITA']);
     const state = {mode:null,online:false,ws:false,fresh:false,source:null,lastStatus:0,lastPacket:0,manualEnabled:false,target:'rover',authorizing:false,events:[],seen:new Set(),history:[],cameraDefaults:null,latestStateTime:0};
-    const cameras = Object.fromEntries(['rover','satellite'].map(view=>[view,{generation:0,pc:null,abort:null,healthAbort:null,healthTimer:null,retry:null,healthy:false,managed:false,running:false,lastError:null}]));
-    let cameraDefaultsRequest=null,settingsView='rover';
+    const cameras = Object.fromEntries(['rover','satellite'].map(view=>[view,{generation:0,pc:null,abort:null,healthAbort:null,healthTimer:null,retry:null,healthy:false,managed:false,running:false,lastError:null,override:null,configKey:null}]));
+    let cameraDefaultsRequest=null,cameraDefaultsLoadedAt=0,settingsView='rover';
     const speedProfiles = {rover:{linear_speed_pct:40,angular_speed_pct:40},manipulator:{linear_speed_pct:40,angular_speed_pct:40}};
     const pending = new Map();
     const vision = {data:null,receivedAt:0,pending:false,revision:0,error:null};
@@ -633,10 +633,9 @@
     setInterval(drawVision,100);
     function cameraElement(view,part){return $((view==='rover'?'camera':'arena')+part);}
     function cameraLabel(view){return view==='rover'?'Visão Rover':state.cameraDefaults?.satellite?.label||'Visão Arena';}
-    function cameraConfig(view){
-      try{const saved=JSON.parse(localStorage.getItem('roboticrover_camera_'+view));return saved!==null?saved:(state.cameraDefaults?.[view]||{});}
-      catch{return state.cameraDefaults?.[view]||{};}
-    }
+    // As rotas da execução atual prevalecem sobre preferências antigas do navegador.
+    // Ajustes pela engrenagem valem apenas nesta página; recarregar volta ao automático.
+    function cameraConfig(view){return cameras[view].override||state.cameraDefaults?.[view]||{};}
     function cameraStatus(view,text,online=false){const node=cameraElement(view,'Status');node.textContent=text;node.style.color=online?'var(--green)':'var(--muted)';}
     function stopCamera(view){
       const camera=cameras[view];camera.generation++;camera.running=false;
@@ -653,16 +652,39 @@
       const camera=cameras[view];clearTimeout(camera.retry);
       camera.retry=setTimeout(()=>{if(generation===camera.generation)loadCamera(view);},delay);
     }
-    async function loadCameraDefaults(){
-      if(state.cameraDefaults!==null)return;
+    async function loadCameraDefaults(force=false){
+      if(!force&&state.cameraDefaults!==null&&Date.now()-cameraDefaultsLoadedAt<5000)return;
       if(!cameraDefaultsRequest){
         cameraDefaultsRequest=(async()=>{
           const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),3000);
-          try{const response=await fetch('/api/rover/cameras',{cache:'no-store',signal:abort.signal});if(!response.ok)throw Error('Configuração das câmeras: HTTP '+response.status);state.cameraDefaults=await response.json();}
+          try{const response=await fetch('/api/rover/cameras',{cache:'no-store',signal:abort.signal});if(!response.ok)throw Error('Configuração das câmeras: HTTP '+response.status);const defaults=await response.json();if(!defaults||typeof defaults.rover?.url!=='string')throw Error('Configuração das câmeras indisponível');state.cameraDefaults=defaults;cameraDefaultsLoadedAt=Date.now();}
           finally{clearTimeout(timeout);}
         })().finally(()=>{cameraDefaultsRequest=null;});
       }
       await cameraDefaultsRequest;
+    }
+    async function refreshCameras(){
+      try{
+        await loadCameraDefaults(true);
+        for(const view of Object.keys(cameras))if(cameras[view].configKey!==JSON.stringify(cameraConfig(view)))loadCamera(view);
+      }catch{/* Uma falha de configuração não interrompe transmissões já conectadas. */}
+      setTimeout(refreshCameras,10000);
+    }
+    function watchWebRTC(view,generation){
+      const camera=cameras[view],video=cameraElement(view,'Video');let progress=null,lastFrame=Date.now();
+      function check(){
+        if(generation!==camera.generation)return;
+        const frames=video.getVideoPlaybackQuality?.().totalVideoFrames??video.currentTime;
+        if(video.readyState>=2&&video.videoWidth>0&&frames!==progress){
+          progress=frames;lastFrame=Date.now();camera.healthy=true;camera.lastError=null;
+          video.hidden=false;cameraElement(view,'Empty').hidden=true;cameraStatus(view,'AO VIVO · WEBRTC',true);
+        }
+        if(Date.now()-lastFrame>12000){
+          stopCamera(view);cameraElement(view,'EmptyMessage').textContent='Aguardando novos quadros. Reconectando automaticamente…';cameraStatus(view,'SEM VÍDEO · reconectando');retryCamera(view,camera.generation,1500);return;
+        }
+        camera.healthTimer=setTimeout(check,1000);
+      }
+      check();
     }
     async function checkCameraHealth(view,config,generation){
       const camera=cameras[view];if(generation!==camera.generation)return;
@@ -685,14 +707,15 @@
     async function loadCamera(view){
       stopCamera(view);const camera=cameras[view],generation=camera.generation;
       cameraElement(view,'EmptyTitle').textContent=cameraLabel(view);
-      cameraElement(view,'EmptyMessage').textContent='Configure a câmera para receber o vídeo.';
+      cameraElement(view,'EmptyMessage').textContent='Obtendo a transmissão automaticamente…';
       try{
         await loadCameraDefaults();if(generation!==camera.generation)return;
         cameraElement(view,'Label').textContent=cameraLabel(view);cameraElement(view,'EmptyTitle').textContent=cameraLabel(view);
-        const config=cameraConfig(view);
-        if(config.disabled){cameraElement(view,'EmptyMessage').textContent='Câmera desconectada. Use a engrenagem para conectar.';return;}
-        if(!config.url){cameraElement(view,'EmptyMessage').textContent=view==='satellite'?'Aguardando a câmera da Arena. Configure o endereço ou inicie em modo competição.':'Configure a câmera para receber o vídeo.';return;}
+        const config=cameraConfig(view);camera.configKey=JSON.stringify(config);
+        if(config.disabled){cameraElement(view,'EmptyMessage').textContent='Câmera pausada nesta página. Use a engrenagem para voltar ao automático.';return;}
+        if(!config.url){cameraElement(view,'EmptyMessage').textContent=view==='satellite'?'Câmera da Arena disponível ao iniciar em modo competição (opção 2).':'Aguardando a transmissão do Rover…';retryCamera(view,generation,5000);return;}
         camera.running=true;cameraStatus(view,'Conectando vídeo…');
+        cameraElement(view,'EmptyMessage').textContent='Aguardando a transmissão. A conexão é automática…';
         if(config.protocol==='mjpeg'){
           camera.managed=Boolean(config.health_url);
           if(camera.managed){checkCameraHealth(view,config,generation);}else{cameraElement(view,'Image').src=config.url;cameraElement(view,'Image').hidden=false;}
@@ -705,11 +728,11 @@
         pc.ontrack=e=>{
           if(generation!==camera.generation)return;
           const video=cameraElement(view,'Video');video.srcObject=e.streams[0]||new MediaStream([e.track]);video.hidden=false;
-          cameraElement(view,'Empty').hidden=true;cameraStatus(view,'VÍDEO WEBRTC',true);camera.lastError=null;
+          video.muted=true;video.play().catch(()=>{});
         };
         pc.onconnectionstatechange=()=>{
           if(generation!==camera.generation)return;
-          if(pc.connectionState==='connected'){clearTimeout(camera.retry);camera.lastError=null;cameraElement(view,'Video').hidden=false;cameraElement(view,'Empty').hidden=true;cameraStatus(view,'VÍDEO WEBRTC',true);return;}
+          if(pc.connectionState==='connected'){clearTimeout(camera.retry);if(!camera.healthy)cameraStatus(view,'Aguardando imagem…');return;}
           if(['disconnected','failed'].includes(pc.connectionState)){
             cameraElement(view,'Video').hidden=true;cameraElement(view,'Empty').hidden=false;
             cameraElement(view,'EmptyMessage').textContent='Conexão de vídeo interrompida. Reconectando…';cameraStatus(view,'SEM VÍDEO · reconectando');retryCamera(view,generation,1500);
@@ -730,9 +753,10 @@
         finally{clearTimeout(timeout);}
         if(generation!==camera.generation)return;
         await pc.setRemoteDescription({type:'answer',sdp:answer});
+        if(generation===camera.generation)watchWebRTC(view,generation);
       }catch(error){
         if(generation!==camera.generation)return;
-        stopCamera(view);cameraElement(view,'EmptyMessage').textContent='Falha ao abrir o vídeo. Verifique a configuração. Tentando reconectar…';cameraStatus(view,'SEM VÍDEO · reconectando');
+        stopCamera(view);cameraElement(view,'EmptyMessage').textContent='Transmissão indisponível. Tentando reconectar automaticamente…';cameraStatus(view,'SEM VÍDEO · reconectando');
         if(camera.lastError!==error.message)localEvent('Falha na '+cameraLabel(view)+': '+error.message,'error');
         camera.lastError=error.message;retryCamera(view,camera.generation,3500);
       }
@@ -757,15 +781,14 @@
       e.preventDefault();const view=settingsView,url=new URL($('cameraUrl').value);
       if(!['http:','https:'].includes(url.protocol)){localEvent('A URL da câmera deve usar HTTP ou HTTPS.','error');return;}
       const defaults=state.cameraDefaults?.[view],health_url=defaults?.url===url.href?defaults.health_url:undefined;
-      try{localStorage.setItem('roboticrover_camera_'+view,JSON.stringify({protocol:$('cameraProtocol').value,url:url.href,health_url}));}
-      catch(error){reportError(error);return;}
+      cameras[view].override={protocol:$('cameraProtocol').value,url:url.href,health_url};
       closeModal();loadCamera(view);
     });
+    $('automaticCamera').addEventListener('click',()=>{const view=settingsView;cameras[view].override=null;cameraDefaultsLoadedAt=0;closeModal();loadCamera(view);});
     $('disconnectCamera').addEventListener('click',()=>{
       const view=settingsView;
-      try{localStorage.setItem('roboticrover_camera_'+view,JSON.stringify({disabled:true}));}
-      catch(error){reportError(error);return;}
-      stopCamera(view);cameraElement(view,'EmptyMessage').textContent='Câmera desconectada. Use a engrenagem para conectar.';closeModal();
+      cameras[view].override={disabled:true};
+      stopCamera(view);cameraElement(view,'EmptyMessage').textContent='Câmera pausada nesta página. Use a engrenagem para voltar ao automático.';closeModal();
     });
     $('telemetryButton').addEventListener('click',()=>{showModal('telemetryModal');renderTelemetry();});$('logFilter').addEventListener('change',renderLog);$('clearLog').addEventListener('click',()=>{state.events=[];state.seen.clear();renderLog();});
     document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>selectMode(b.dataset.mode)));
@@ -784,7 +807,7 @@
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&(held||state.mode==='CAPTURA_MANUAL'))stop();});
     window.addEventListener('beforeunload',()=>{if(state.mode==='CAPTURA_MANUAL')navigator.sendBeacon('/api/rover/command',new Blob([JSON.stringify({kind:'manual',action:'PARAR'})],{type:'application/json'}));});
     setInterval(()=>{const age=state.lastPacket?Date.now()-state.lastPacket:Infinity;state.fresh=state.online&&age<7000;if(!state.fresh)state.manualEnabled=false;$('connectionAge').textContent=Number.isFinite(age)?'Último pacote há '+(age/1000).toFixed(1)+' s':'Aguardando comunicação';updateControls();},500);
-    updateLayout();updateControls();connect();for(const view of Object.keys(cameras))loadCamera(view);pollVision();
+    updateLayout();updateControls();connect();for(const view of Object.keys(cameras))loadCamera(view);setTimeout(refreshCameras,10000);pollVision();
   })();
   </script>
 </body>

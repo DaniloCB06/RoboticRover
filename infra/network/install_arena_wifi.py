@@ -21,7 +21,7 @@ FILES = {
 }
 FIELDS = ('connection.autoconnect', 'connection.autoconnect-priority',
           'connection.autoconnect-retries', 'connection.permissions',
-          'connection.interface-name', '802-11-wireless.band')
+          'connection.interface-name', '802-11-wireless.band', '802-11-wireless.powersave')
 TIMER = 'rover-arena-wifi.timer'
 SUDOERS = Path('/etc/sudoers.d/roboticrover-wifi')
 
@@ -124,6 +124,45 @@ def select_profile(wifi_profiles, ssid, explicit=None, active=None):
     return candidates[0]
 
 
+def stabilize_wifi(args):
+    """Disable power saving without changing SSID, reconnecting or resetting a manual choice."""
+    wifi_profiles = profiles()
+    if nm('-g', 'GENERAL.TYPE', 'device', 'show', args.interface).stdout.strip() != 'wifi':
+        raise ValueError('A interface selecionada não é Wi-Fi')
+    active = nm('-g', 'GENERAL.CON-UUID', 'device', 'show', args.interface).stdout.strip()
+    selected = [select_profile(wifi_profiles, args.arena_ssid, args.arena_profile, active),
+                select_profile(wifi_profiles, args.lab_ssid, args.lab_profile, active)]
+    if len(set(selected)) != 2:
+        raise ValueError('Arena e fallback precisam ser redes diferentes')
+    iw = shutil.which('iw')
+    if not iw:
+        raise ValueError('iw não está disponível para ajustar o Wi-Fi ativo sem reconectar')
+    previous_runtime = command([iw, 'dev', args.interface, 'get', 'power_save']).stdout.strip().split(':')[-1].strip()
+    if previous_runtime not in ('on', 'off'):
+        raise ValueError('Não foi possível determinar a economia de energia atual do Wi-Fi')
+    previous = {profile: value('802-11-wireless.powersave', profile) for profile in selected}
+    backup = save_backup(wifi_profiles, args.interface)
+    announce('Backup criado: ' + str(backup))
+    try:
+        for profile in selected:
+            nm('connection', 'modify', 'uuid', profile, '802-11-wireless.powersave', '2')
+        command([iw, 'dev', args.interface, 'set', 'power_save', 'off'])
+        actual = command([iw, 'dev', args.interface, 'get', 'power_save']).stdout.strip()
+        if actual.split(':')[-1].strip() != 'off':
+            raise RuntimeError('O driver não confirmou a economia de energia desligada')
+        report = {'wifi_power_save': 'off', 'interface': args.interface, 'backup': str(backup),
+                  'profiles': {profile: value('802-11-wireless.powersave', profile) for profile in selected},
+                  'current_ssid': current_ssid(args.interface), 'reconnected': False,
+                  'manual_choice_preserved': True}
+        (backup / 'stability-result.json').write_text(json.dumps(report, indent=2) + '\n')
+        announce(json.dumps(report, ensure_ascii=False, indent=2))
+    except BaseException:
+        for profile, setting in previous.items():
+            nm('connection', 'modify', 'uuid', profile, '802-11-wireless.powersave', setting, check=False)
+        command([iw, 'dev', args.interface, 'set', 'power_save', previous_runtime], check=False)
+        raise
+
+
 def install(args):
     wifi_profiles = profiles()
     if nm('-g', 'GENERAL.TYPE', 'device', 'show', args.interface).stdout.strip() != 'wifi':
@@ -139,6 +178,7 @@ def install(args):
     plan = dict(config, current_ssid=current_ssid(args.interface),
                 other_wifi_profiles_to_disable=[item for item in wifi_profiles if item not in {arena, lab}],
                 check_seconds=20, manual_choice='até reiniciar ou selecionar auto',
+                wifi_power_save='off',
                 operator=args.operator, desktop_changed=False, ethernet_changed=False, passwords_changed=False)
     if not args.apply and not args.prepare_only:
         announce(json.dumps(plan, ensure_ascii=False, indent=2))
@@ -179,7 +219,7 @@ def install(args):
                 nm('connection', 'modify', 'uuid', profile, 'connection.autoconnect', 'yes',
                    'connection.autoconnect-priority', priority, 'connection.autoconnect-retries', '0',
                    'connection.permissions', '', 'connection.interface-name', args.interface,
-                   '802-11-wireless.band', 'bg')
+                   '802-11-wireless.band', 'bg', '802-11-wireless.powersave', '2')
             for other in wifi_profiles:
                 if other not in {arena, lab}:
                     nm('connection', 'modify', 'uuid', other, 'connection.autoconnect', 'no')
@@ -200,6 +240,7 @@ def main():
     action.add_argument('--apply', action='store_true', help='Ativar arena prioritária com fallback LabIoT')
     action.add_argument('--prepare-only', action='store_true', help='Instalar arquivos, sem mudar a rede nem ativar o timer')
     action.add_argument('--restore', type=Path, help='Restaurar um backup criado por este instalador')
+    action.add_argument('--stabilize-wifi', action='store_true', help='Desligar economia de energia nos dois perfis e no Wi-Fi ativo, sem reconectar')
     parser.add_argument('--arena-ssid', default='ARENA-5G')
     parser.add_argument('--lab-ssid', default='LabIoT')
     parser.add_argument('--interface', default='wlan0')
@@ -211,7 +252,7 @@ def main():
             or not re.fullmatch(r'[a-z_][a-z0-9_-]*', args.operator)
             or any(not 1 <= len(ssid.encode()) <= 32 or any(c in ssid for c in '\0\r\n') for ssid in (args.arena_ssid, args.lab_ssid))):
         parser.error('SSID ou interface inválidos')
-    mutation = args.apply or args.prepare_only or args.restore
+    mutation = args.apply or args.prepare_only or args.restore or args.stabilize_wifi
     if mutation and os.geteuid() != 0:
         parser.error('Use sudo para instalar ou restaurar a configuração de rede')
     if not mutation:
@@ -222,6 +263,8 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.restore:
             restore(args.restore.resolve())
+        elif args.stabilize_wifi:
+            stabilize_wifi(args)
         else:
             install(args)
 

@@ -23,6 +23,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 PYTHON = ROOT / ".venv/bin/python"
 RUNTIME = ROOT / ".runtime"
+REMOTE_LEASE_SECONDS = 45
 
 REMOTE_RUNNER = r'''
 import fcntl, json, os, signal, subprocess, sys, threading, time
@@ -36,19 +37,31 @@ lock = (runtime / "inicia_comunicacao.lock").open("a")
 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 stopped = threading.Event()
 stop_reason = ["solicitação da estação"]
+output_lock = threading.Lock()
+def emit(message):
+    with output_lock:
+        print(json.dumps(message), flush=True)
 def stop_signal(signum, _frame):
     stop_reason[0] = "sinal " + str(signum)
     stopped.set()
 for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
     signal.signal(signum, stop_signal)
 lease = [time.monotonic()]
+lease_timeout = data.get("lease_timeout_s", 45)
 def watch_parent():
+    last_ack = 0
     try:
         for line in sys.stdin:
             if line.strip() == "stop":
                 stopped.set()
                 return
-            if line.strip() == "keepalive": lease[0] = time.monotonic()
+            if line.strip() == "keepalive":
+                now = time.monotonic()
+                gap = now - lease[0]
+                lease[0] = now
+                if now - last_ack >= 5 or gap >= 3:
+                    emit({"keepalive": True, "gap_s": round(gap, 3)})
+                    last_ack = now
         stop_reason[0] = "canal SSH da estação fechado"
     except OSError as exc:
         stop_reason[0] = "falha no canal SSH: " + str(exc)
@@ -66,19 +79,21 @@ try:
         process = subprocess.Popen(command, env=dict(os.environ, **data["environment"]),
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         processes.append((name, process))
-    print(json.dumps({"ready": True, "pids": {name: proc.pid for name, proc in processes},
-                      "logs": [str(Path(log.name).resolve()) for log in logs]}), flush=True)
+    emit({"ready": True, "pids": {name: proc.pid for name, proc in processes},
+          "logs": [str(Path(log.name).resolve()) for log in logs], "lease_timeout_s": lease_timeout})
     while not stopped.wait(.25):
-        if time.monotonic() - lease[0] > 10:
-            stop_reason[0] = "estação não renovou a sessão por 10 segundos"
-            print(json.dumps({"error": "Estação não renovou a sessão; encerrando a Pi"}), flush=True)
+        age = time.monotonic() - lease[0]
+        if age > lease_timeout:
+            stop_reason[0] = "estação não renovou a sessão por " + str(lease_timeout) + " segundos"
+            emit({"error": "Estação não renovou a sessão; encerrando os serviços desta execução",
+                  "last_keepalive_age_s": round(age, 3), "lease_timeout_s": lease_timeout})
             code = 1
             break
         for name, process in processes:
             if process.poll() is not None:
                 stop_reason[0] = name + " encerrou"
-                print(json.dumps({"error": stop_reason[0], "code": process.returncode,
-                                  "log": str((runtime / (data["run_id"] + "-" + name + ".log")).resolve())}), flush=True)
+                emit({"error": stop_reason[0], "code": process.returncode,
+                      "log": str((runtime / (data["run_id"] + "-" + name + ".log")).resolve())})
                 code = 1
                 stopped.set()
                 break
@@ -95,7 +110,7 @@ finally:
             except ProcessLookupError: pass
             process.wait()
     for log in logs: log.close()
-    print(json.dumps({"stopped": True, "reason": stop_reason[0]}), flush=True)
+    emit({"stopped": True, "reason": stop_reason[0]})
 sys.exit(code)
 '''
 
@@ -220,6 +235,10 @@ class Launcher:
         self.remote = None
         self.remote_reader = None
         self.remote_log = None
+        self.remote_log_lock = threading.Lock()
+        self.remote_last_ack = None
+        self.remote_last_sent = None
+        self.remote_ack_delayed = False
         self.remote_ready = threading.Event()
         self.remote_stopped = threading.Event()
         self.messages = []
@@ -243,7 +262,7 @@ class Launcher:
             Path(self.socket).unlink(missing_ok=True)
         command = ["ssh", "-4", "-M", "-f", "-N", "-S", self.socket, "-o", "ControlMaster=yes",
                    "-o", "ControlPersist=no", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5",
-                   "-o", "ServerAliveCountMax=6", "-o", "ExitOnForwardFailure=yes",
+                   "-o", "ServerAliveCountMax=12", "-o", "ExitOnForwardFailure=yes",
                    "-o", "StrictHostKeyChecking=accept-new"]
         if self.mode == 1:
             command += ["-R", "127.0.0.1:18883:127.0.0.1:1883"]
@@ -347,11 +366,27 @@ class Launcher:
             raise RemoteSessionError(f"Sessão SSH da Pi encerrou (código {self.remote.returncode}). " +
                                      " ".join(self.messages[-3:]) +
                                      f" Consulte {RUNTIME / (self.run_id + '-ssh.log')}")
+        if check_remote and self.remote_last_ack is not None and not self.remote_ack_delayed:
+            age = time.monotonic() - self.remote_last_ack
+            if age > 12:
+                self.remote_ack_delayed = True
+                self.record_remote(json.dumps({"keepalive_ack_delayed_s": round(age, 3)}))
+                print("Aviso: a Pi está sem confirmar as renovações da sessão. "
+                      "Aguardando a comunicação sem reiniciar os serviços imediatamente.", flush=True)
+
+    def record_remote(self, line):
+        with self.remote_log_lock:
+            self.remote_log.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line.rstrip() + "\n")
+            self.remote_log.flush()
 
     def renew_remote(self):
         try:
+            now = time.monotonic()
+            if self.remote_last_sent is not None and now - self.remote_last_sent >= 3:
+                self.record_remote(json.dumps({"station_keepalive_gap_s": round(now - self.remote_last_sent, 3)}))
             self.remote.stdin.write("keepalive\n")
             self.remote.stdin.flush()
+            self.remote_last_sent = time.monotonic()
         except (OSError, ValueError) as exc:
             raise RemoteSessionError("O canal SSH da Pi deixou de aceitar a renovação da sessão.") from exc
 
@@ -378,6 +413,9 @@ class Launcher:
         self.remote_ready.clear()
         self.remote_stopped.clear()
         self.messages.clear()
+        self.remote_last_ack = None
+        self.remote_last_sent = None
+        self.remote_ack_delayed = False
         if self.remote_log is None:
             self.remote_log = (RUNTIME / (self.run_id + "-ssh.log")).open("a")
             self.logs.append(self.remote_log)
@@ -388,17 +426,25 @@ class Launcher:
         remote = self.remote
         def read_messages():
             for line in remote.stdout:
-                self.remote_log.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line)
-                self.remote_log.flush()
-                self.messages.append(line.strip())
-                self.messages[:] = self.messages[-10:]
+                self.record_remote(line)
                 try:
                     data = json.loads(line)
                 except ValueError:
+                    self.messages.append(line.strip())
+                    self.messages[:] = self.messages[-10:]
                     print("SSH: " + line.strip(), flush=True)
                     continue
                 if not isinstance(data, dict):
                     continue
+                if data.get("keepalive") or data.get("ready"):
+                    if self.remote_ack_delayed:
+                        print("Pi: confirmação da sessão recuperada; serviços preservados.", flush=True)
+                    self.remote_last_ack = time.monotonic()
+                    self.remote_ack_delayed = False
+                if data.get("keepalive"):
+                    continue
+                self.messages.append(line.strip())
+                self.messages[:] = self.messages[-10:]
                 if data.get("ready"):
                     print("Pi: Rover, webcam e publicador WebRTC iniciados.", flush=True)
                     print("Logs na Pi: " + ", ".join(data["logs"]), flush=True)
@@ -412,13 +458,17 @@ class Launcher:
         self.remote_reader.start()
         try:
             remote.stdin.write(json.dumps({"directory": self.args.pi_dir, "run_id": self.run_id,
-                                          "commands": commands, "environment": environment}) + "\n")
+                                          "commands": commands, "environment": environment,
+                                          "lease_timeout_s": REMOTE_LEASE_SECONDS}) + "\n")
             remote.stdin.flush()
+            self.remote_last_sent = time.monotonic()
         except (OSError, ValueError) as exc:
             raise RemoteSessionError("O SSH encerrou antes de receber os comandos da Pi.") from exc
         deadline = time.monotonic() + 15
         while not self.remote_ready.wait(.1):
             self.ensure_running()
+            if time.monotonic() - self.remote_last_sent >= 1:
+                self.renew_remote()
             if time.monotonic() >= deadline:
                 raise RemoteSessionError("A Pi não confirmou a inicialização dos processos.")
 
@@ -581,7 +631,7 @@ def main():
     if Path(sys.prefix).resolve() != (ROOT / ".venv").resolve():
         os.execv(str(PYTHON), [str(PYTHON), str(Path(__file__).resolve()), *sys.argv[1:]])
     from dotenv import load_dotenv
-    from roboticrover_pi3.competition import Arena
+    from roboticrover_pi3.competition import Arena, host_address
 
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -662,7 +712,8 @@ def main():
                                STATION_VISION_URL="http://127.0.0.1:8891/vision",
                                NAVIGATION_SOURCE=os.getenv("NAVIGATION_SOURCE", "station-navigation"),
                                ROVER_CAMERA_URL=f"http://127.0.0.1:8890/rover/{arena.team}/whep",
-                               COMPETITION_ARENA_URL=f"http://{arena.host}:8080/arena.html" if mode == 2 else "")
+                               COMPETITION_ARENA_URL=f"http://{host_address(arena.host)}:8080/arena.html" if mode == 2 else "",
+                               COMPETITION_ARENA_WHEP_URL=f"http://{host_address(arena.host)}:8889/arena/whep" if mode == 2 else "")
             for name, command, port in local:
                 if stopping.is_set():
                     return
@@ -685,6 +736,7 @@ def main():
                     return
             print("\nServiços iniciados. Dashboard: http://127.0.0.1:1880/dashboard", flush=True)
             print(f"Vídeo local: http://127.0.0.1:8890/rover/{arena.team}", flush=True)
+            print("Câmeras automáticas na dashboard: Rover" + (" e Arena." if mode == 2 else "; Arena disponível no modo 2."), flush=True)
             print("YOLO na estação: identificação automática ao entrar no MANUAL; última peça salva para publicação.", flush=True)
             print(f"Logs do Mac: {RUNTIME}/{launcher.run_id}-*.log", flush=True)
             print("Pressione Ctrl+C para encerrar todos os processos desta execução.", flush=True)

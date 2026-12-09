@@ -16,6 +16,8 @@ SSH nem o ambiente gráfico, e não inicia o Rover ou os motores.
   explícitas à arena a uma a cada 120 segundos. O NetworkManager também mantém
   sua própria reconexão automática, sem depender de uma sessão SSH.
 - Outros perfis Wi-Fi têm autoconexão desabilitada, mas permanecem salvos.
+- A instalação configura economia de energia desligada nos perfis Arena e LabIoT
+  para as próximas conexões. A rotina abaixo também ajusta a conexão ativa.
 
 Os arquivos ficam em `infra/network/`. O serviço `rover-arena-wifi.service` chama
 o helper instalado em `/usr/local/libexec/roboticrover/arena_wifi.py`. O timer
@@ -82,6 +84,35 @@ sudo -n /usr/bin/python3 -I /usr/local/libexec/roboticrover/arena_wifi.py --sele
 com `--select lab`, `--select arena` ou `--select auto`. Não concede execução
 genérica de Python ou outros comandos como root. O helper/configuração instalados
 são de root. A permissão permite ao menu funcionar sem depender do desktop.
+
+## Estabilidade do Wi-Fi
+
+Para uma Pi já configurada, desligue a economia de energia sem trocar o SSID,
+reiniciar NetworkManager, reiniciar a Pi ou desfazer a seleção manual:
+
+```bash
+sudo /usr/bin/python3 /home/puc/RoboticRover/infra/network/install_arena_wifi.py --stabilize-wifi
+```
+
+Esse comando exige autenticação sudo no terminal. Ele salva um backup protegido,
+configura `802-11-wireless.powersave=2` nos dois perfis e executa
+`iw dev wlan0 set power_save off` para ajustar o driver na conexão atual. O
+NetworkManager define o valor 2 como [economia de energia desabilitada](https://networkmanager.dev/docs/api/latest/settings-802-11-wireless.html).
+As senhas e a política de prioridade/fallback permanecem preservadas. Em caso
+de falha, o comando tenta restaurar os valores anteriores sem reconectar.
+
+Para conferir, sem alterar a rede:
+
+```bash
+/usr/sbin/iw dev wlan0 get power_save
+/usr/sbin/iw dev wlan0 link
+nmcli -g 802-11-wireless.powersave connection show LabIoT
+nmcli -g 802-11-wireless.powersave connection show ARENA-5G
+```
+
+O driver deve informar `Power save: off`; os perfis devem informar `disable`
+ou o valor 2. Isso remove a economia de energia como possível fonte de pausas,
+mas não corrige sinal insuficiente, interferência ou falhas do ponto de acesso.
 
 ## Consultar e restaurar
 

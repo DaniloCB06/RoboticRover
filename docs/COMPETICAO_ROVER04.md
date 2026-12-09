@@ -87,7 +87,7 @@ Depois da troca, anote o IP novo da Pi (`hostname -I`) e o IP Wi-Fi do Mac (`ipc
    ```
    A mesma webcam gera o vídeo da arena a 15 FPS e o MJPEG da dashboard a 8 FPS para reduzir tráfego. H.264: 640×480, Constrained Baseline, sem B-frames, 1 fatia, GOP de 1 s com SPS/PPS, alvo de 650 kbps e teto de encoder de 800 kbps. A fila de envio é limitada e pode descartar quadros se a rede atrasar; o relé espera um quadro-chave com SPS/PPS depois de um pacote inválido ou descarte. Inicie o relé antes da câmera.
 
-No Mac, abra `http://127.0.0.1:1880/dashboard`. O **POV da Pi** usa o túnel SSH e continua disponível se o servidor da arena cair, desde que a conexão Mac–Pi se mantenha. A aba **Visão Arena** abre a página oficial. Se houver uma URL de câmera antiga salva no navegador, ajuste pela engrenagem ou limpe a preferência. Para conferir o POV recebido pelo juiz, abra `http://IP_SERVIDOR:8080/arena.html?path=rover/rover04`.
+No Mac, abra `http://127.0.0.1:1880/dashboard`. Com `inicia_comunicacao.py`, o **POV da Pi** conecta ao WHEP local e a **Visão Arena** conecta diretamente ao WHEP oficial, automaticamente e em paralelo. URLs antigas salvas no navegador são ignoradas. Ao iniciar Node-RED separadamente, `COMPETITION_ARENA_URL=http://IP_SERVIDOR:8080/arena.html` também fornece o endereço para derivar o WHEP oficial; `COMPETITION_ARENA_WHEP_URL` permite substituir esse endpoint. A engrenagem permite ajustes temporários ou voltar ao automático. Para conferir o POV recebido pelo juiz, abra `http://IP_SERVIDOR:8080/arena.html?path=rover/rover04`.
 
 ## Conectar as fontes de telemetria
 
