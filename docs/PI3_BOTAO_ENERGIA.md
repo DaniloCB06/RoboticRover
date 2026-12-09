@@ -6,9 +6,17 @@ independentemente da dashboard, SSH ou dos processos do Rover. O sistema faz o
 desligamento normal, encerra processos e sincroniza o armazenamento.
 
 A ligação escolhida pela equipe mantém **OUT no pino físico 11 / GPIO17**, para
-**apenas shutdown**. A ativação exige confirmar a polaridade com o botão
-pressionado e solto; enquanto isso, mantenha somente os arquivos preparados,
-sem executar `--apply`.
+**apenas shutdown**. A leitura por SSH confirmou `lo` com o botão solto, `hi`
+com ele pressionado e retorno a `lo` ao soltar. Portanto, o módulo desta
+montagem é **ativo em nível alto** (`--active-level high`). Repita essa
+conferência se o módulo ou a ligação forem alterados.
+
+A configuração foi instalada e carregada após reiniciar a Pi. O sistema
+registrou o dispositivo `soc:shutdown_button@11`, monitorado pelo logind, e
+confirmou `HandlePowerKey=poweroff`. No teste manual seguinte, o operador
+pressionou e soltou o botão e confirmou a desconexão do SSH. O acompanhamento
+do log foi interrompido com a conexão; não registrou as etapas finais do
+shutdown. Aguarde a conclusão do desligamento antes de remover a alimentação.
 
 ## Ligação e religamento
 
@@ -72,10 +80,11 @@ Depois de confirmar a polaridade, informe `--active-level low` ou
 o shutdown no pino físico 11, use a polaridade correspondente ao módulo:
 
 ```bash
-sudo /usr/bin/python3 infra/power/install_power_button.py --apply --gpio 17 --active-level NIVEL_CONFIRMADO
+sudo /usr/bin/python3 infra/power/install_power_button.py --apply --gpio 17 --active-level high
 ```
 
-Substitua `NIVEL_CONFIRMADO` por `high` ou `low`, conforme as duas leituras.
+O comando corresponde ao módulo da equipe, confirmado como ativo em nível
+alto. Para outro circuito, escolha `high` ou `low` conforme as duas leituras.
 
 Em uma futura mudança de ligação, para desligamento e religamento, após adaptar
 e conferir o circuito no GPIO3:
