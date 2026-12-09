@@ -1,5 +1,11 @@
 # Arduino — Firmwares de Controle e Comunicação
 
+**Atualização do controle integrado:** `sketch_TodosServos` agora utiliza RR2,
+rampa de PWM e watchdog. Os comandos M1/M2/S1/S2 descritos abaixo registram a
+interface de bancada anterior. Para o sketch atual e a comunicação com a Pi,
+consulte [Controle integrado RR2](../../docs/CONTROLE_INTEGRADO_RR2.md).
+
+
 ## Objetivo
 
 Reunir os códigos de teste e integração dos atuadores do robô. O firmware integrado atual utiliza o **Arduino Mega 2560** como controlador central de seis motores: dois LEGO NXT, um MG996R, um SG90 e dois DYNAMIXEL AX-12A, estes últimos controlados por meio da ArbotiX-M.

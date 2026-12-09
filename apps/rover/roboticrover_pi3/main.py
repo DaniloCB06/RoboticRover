@@ -18,8 +18,8 @@ from dotenv import load_dotenv
 from .config import Config
 from .controller import SimulatedController
 from .protocol import MAX_PAYLOAD_BYTES, envelope, read_packet
-from .protocol import parse_time, speed_percentages
-from .motors import MotorError, configured_motors
+from .protocol import parse_time, speed_percentages, servo_parameters
+from .motors import MotorError, MotorConfig, configured_motors
 from .rover_navigation import RoverNavigation
 
 LOG = logging.getLogger("roboticrover.pi3")
@@ -30,10 +30,14 @@ class RoverMqtt(RoverNavigation):
         self.config = config
         self.controller = SimulatedController()
         self.motors = motors if motors is not None else configured_motors()
+        self.motion_config = self.motors.config if self.motors else MotorConfig.from_env()
+        if self.motors is None:
+            self.controller.servo_angles = {i+1: (limits[0]+limits[1])/2 for i,limits in enumerate(self.motion_config.servo_limits)}
         self._lock = threading.RLock()
         self._connected = threading.Event()
         self._stop = threading.Event()
         self._started = time.monotonic()
+        self._last_hardware_report = float('-inf')
         self._init_navigation()
         self._client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
@@ -65,6 +69,9 @@ class RoverMqtt(RoverNavigation):
                     self._publish("rover/log", "log", {
                         "level": "INFO", "message": "Prazo do movimento encerrado; tração desarmada",
                     }, simulated=False)
+                if current - self._last_hardware_report >= .5:
+                    self._last_hardware_report = current
+                    self._publish('rover/telemetria', 'telemetry', {'hardware': self.motors.snapshot()}, simulated=False)
             except MotorError as exc:
                 self._motor_fault(exc)
         self._run_apriltag_step(current)
@@ -99,8 +106,19 @@ class RoverMqtt(RoverNavigation):
             "mode": "serial_manual_bench" if self.motors else "pi3_mqtt_smoke_test_no_hardware",
             "motor_backend": "serial" if self.motors else "simulation",
             "uptime_seconds": int(time.monotonic() - self._started),
+            'hardware': self._hardware_snapshot(),
             **self._navigation_fields(),
         }, simulated=False)
+
+    def _hardware_snapshot(self):
+        if self.motors is not None:
+            return self.motors.snapshot()
+        return {'backend': 'simulation', 'protocol': 'RR2' if self.motion_config.firmware=='integrated' else 'RR1',
+                'max_pwm': self.motion_config.pwm, 'ramp_pwm_per_sec': self.motion_config.ramp_pwm_per_sec,
+                'servo_max_deg_per_sec': self.motion_config.servo_deg_per_sec, 'applied_pwm': None, 'encoders': None,
+                'servos': {str(i): {'commanded_deg': angle, 'target_deg': angle, 'measured_deg': None,
+                                    'limits_deg': list(self.motion_config.servo_limits[i-1])}
+                           for i, angle in self.controller.servo_angles.items()}}
 
     def _publish(self, topic: str, event_type: str, data: dict, *, simulated: bool, retain: bool = False) -> None:
         if not self._connected.is_set():
@@ -110,9 +128,11 @@ class RoverMqtt(RoverNavigation):
                         control_target=self.controller.control_target, **self.controller.selected_speeds)
             data["hardware_actuation"] = self.motors is not None and not self.motors.fault
             data["motor_backend"] = "serial" if self.motors else "simulation"
+            data['hardware'] = self._hardware_snapshot()
             data.update(self._navigation_fields())
         elif event_type == "ack":
             data = dict(data, control_target=self.controller.control_target, **self.controller.selected_speeds)
+            data['hardware'] = self._hardware_snapshot()
         if event_type in ("state", "ack"):
             simulated = self.motors is None
         info = self._client.publish(self._topic(topic), envelope(event_type, data, simulated), qos=1, retain=retain)
@@ -224,9 +244,9 @@ class RoverMqtt(RoverNavigation):
             if packet.event_type == "mode_command" or data.get("action") == "PARAR":
                 self.motors.stop()
                 return replace(decision, execution="mega_accepted", reason="mega_disarmed")
-            if data.get("target", "rover") != "rover":
+            if data.get('target', 'rover') == 'manipulator' and data['action'] not in {'SERVO', 'SERVO_REF'}:
                 self.motors.stop()
-                return replace(decision, accepted=False, execution="not_dispatched", reason="manipulator_not_implemented")
+                return replace(decision, accepted=False, execution="not_dispatched", reason="select_joint_and_angle")
             if not self.controller.manual_authorized or self.controller.state != "CAPTURA_MANUAL":
                 self.motors.stop()
                 return replace(decision, accepted=False, execution="not_dispatched", reason="manual_authorization_required")
@@ -239,6 +259,15 @@ class RoverMqtt(RoverNavigation):
             if remaining <= 0:
                 self.motors.stop()
                 return replace(decision, accepted=False, execution="not_dispatched", reason="command_expired_before_serial")
+            if data.get('target', 'rover') == 'manipulator':
+                joint, angle = servo_parameters(data)
+                if speed_percentages(data)['angular_speed_pct'] == 0:
+                    self.motors.stop()
+                    return replace(decision, execution='mega_accepted', reason='mega_disarmed_zero_servo_speed')
+                self.motors.servo(joint, angle, min(data['duration_ms'], remaining),
+                                  speed_pct=speed_percentages(data)['angular_speed_pct'],
+                                  reference=data['action']=='SERVO_REF')
+                return replace(decision, execution='mega_accepted', reason='mega_servo_reference_accepted')
             self.motors.move(data["action"], min(data["duration_ms"], remaining), **speed_percentages(data))
             return replace(decision, execution="mega_accepted", reason="mega_pwm_accepted_no_motion_feedback")
         except MotorError as exc:

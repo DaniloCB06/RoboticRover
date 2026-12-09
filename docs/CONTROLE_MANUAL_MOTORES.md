@@ -1,5 +1,8 @@
 # Controle manual dos motores LEGO — preparação de bancada
 
+Este guia descreve o firmware legado **RR1/rover_manual**, somente para tração.
+O controle integrado atual de rodas, encoders e servos usa [RR2](CONTROLE_INTEGRADO_RR2.md).
+
 Entrega de 24/11/2026. Testado no Mac com Mega virtual e compilação para Mega
 2560. **Nenhum firmware foi gravado e nenhum motor foi acionado.** A confirmação
 do módulo, alimentação, sentido das rodas e tempos reais fica para a bancada.
@@ -205,7 +208,7 @@ Depois de preparar firmware, alimentação e pinagem, no Mac:
 
 ~~~bash
 .venv/bin/python inicia_comunicacao.py --pi puc@IP_DA_PI \
-  --motor-backend serial \
+  --motor-backend serial --motor-firmware traction \
   --serial-port /dev/serial/by-id/IDENTIFICADOR_REAL \
   --motor-pwm 80
 ~~~

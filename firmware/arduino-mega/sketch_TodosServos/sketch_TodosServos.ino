@@ -1,824 +1,130 @@
+// Integrated Mega 2560 firmware: RR2, DRV8833, NXT encoders and four joints.
 #include <Arduino.h>
 #include <Servo.h>
-#include <stdlib.h>
-#include <stdio.h>
+#include "rover_integrated.h"
+#if !defined(__AVR_ATmega2560__)
+#error Este firmware requer Arduino Mega 2560
+#endif
 
-// ==========================================
-// CONFIGURACAO DOS PINOS
-// ==========================================
+const uint8_t MOTOR_PINS[4]={5,6,11,10};
+const uint8_t ENC_A[2]={2,3}, ENC_B[2]={4,7};
+const uint8_t SERVO_PINS[2]={12,8}, AX_IDS[2]={1,4};
+volatile int32_t encoder[2]={0,0};
+integrated::Controller controller;
+Servo conventional[2];
+int lastPWM[2]={-999,-999}, lastAngle[4]={-999,-999,-999,-999};
+uint32_t lastAXSend[2]={0,0};
+char input[integrated::MAX_FRAME], axInput[100];
+uint8_t inputLength=0, axLength=0;
+bool dropping=false, axDropping=false;
+uint32_t inputStarted=0;
 
-// Ponte H - NXT 1
-const int M1_IN1 = 5;
-const int M1_IN2 = 6;
-
-// Ponte H - NXT 2
-const int M2_IN1 = 11;
-const int M2_IN2 = 10;
-
-// Encoders NXT
-const int ENC1_A = 2;
-const int ENC1_B = 4;
-
-const int ENC2_A = 3;
-const int ENC2_B = 7;
-
-// Servomotores convencionais
-const int MG996_PIN = 12;
-const int SG90_PIN  = 8;
-
-// ArbotiX-M - Serial1
-// TX1 = 18
-// RX1 = 19
-
-const int AX12_ID_S3 = 1;
-const int AX12_ID_S4 = 4;
-
-const int AX12_POS_MAX = 1023;
-const int AX12_ANG_MAX = 300;
-
-// ==========================================
-// VARIAVEIS
-// ==========================================
-
-// Encoders
-volatile long posicaoM1 = 0;
-volatile long posicaoM2 = 0;
-
-// Velocidades comandadas
-int velocidadeM1 = 0;
-int velocidadeM2 = 0;
-
-// Servos convencionais
-Servo mg996;
-Servo sg90;
-
-int anguloMG996 = 90;
-int anguloSG90  = 90;
-
-// Ultimas posicoes solicitadas aos AX-12
-// -1 indica que nenhuma posicao foi comandada
-int posicaoS3 = -1;
-int posicaoS4 = -1;
-
-// Buffer de recepcao da ArbotiX
-String respostaArbotix = "";
-
-// ==========================================
-// CONTROLE DOS MOTORES NXT
-// ==========================================
-
-void controlarMotor(int motor, int velocidade) {
-
-  velocidade = constrain(velocidade, -255, 255);
-
-  if (motor == 1) {
-
-    velocidadeM1 = velocidade;
-
-    if (velocidade > 0) {
-      digitalWrite(M1_IN2, LOW);
-      analogWrite(M1_IN1, velocidade);
-    }
-    else if (velocidade < 0) {
-      digitalWrite(M1_IN1, LOW);
-      analogWrite(M1_IN2, -velocidade);
-    }
-    else {
-      digitalWrite(M1_IN1, LOW);
-      digitalWrite(M1_IN2, LOW);
-    }
-  }
-
-  else if (motor == 2) {
-
-    velocidadeM2 = velocidade;
-
-    if (velocidade > 0) {
-      digitalWrite(M2_IN2, LOW);
-      analogWrite(M2_IN1, velocidade);
-    }
-    else if (velocidade < 0) {
-      digitalWrite(M2_IN2, HIGH);
-      analogWrite(M2_IN1, 255 + velocidade);
-    }
-    else {
-      digitalWrite(M2_IN1, LOW);
-      digitalWrite(M2_IN2, LOW);
-    }
+void sendFrame(const char *op, int32_t a, int32_t b) {
+  if (!controller.session) return;
+  integrated::Frame frame={controller.session,controller.sequence,"",a,b,0};
+  strncpy(frame.op,op,8);
+  char out[integrated::MAX_FRAME]; integrated::encode(out,frame); Serial.print(out);
+}
+void motor(uint8_t index, int pwm) {
+  uint8_t a=MOTOR_PINS[index*2], b=MOTOR_PINS[index*2+1];
+  analogWrite(a,0); analogWrite(b,0);
+  if (pwm>0) analogWrite(a,pwm);
+  else if (pwm<0) {
+    if (index==1) { digitalWrite(b,HIGH); analogWrite(a,255+pwm); }
+    else analogWrite(b,-pwm);
   }
 }
-
-void pararMotores() {
-  controlarMotor(1, 0);
-  controlarMotor(2, 0);
-}
-
-// ==========================================
-// CONTROLE DOS SERVOS CONVENCIONAIS
-// ==========================================
-
-void controlarMG996(int angulo) {
-
-  angulo = constrain(angulo, 0, 180);
-
-  mg996.write(angulo);
-  anguloMG996 = angulo;
-
-  Serial.print("S1 | MG996R: ");
-  Serial.print(anguloMG996);
-  Serial.println(" graus");
-}
-
-void controlarSG90(int angulo) {
-
-  angulo = constrain(angulo, 0, 180);
-
-  sg90.write(angulo);
-  anguloSG90 = angulo;
-
-  Serial.print("S2 | SG90: ");
-  Serial.print(anguloSG90);
-  Serial.println(" graus");
-}
-
-// ==========================================
-// CONVERSAO AX-12
-// ==========================================
-
-int anguloParaPosicao(int angulo) {
-
-  angulo = constrain(angulo, 0, AX12_ANG_MAX);
-
-  return (angulo * 1023L + 150) / 300;
-}
-
-float posicaoParaAngulo(int posicao) {
-
-  return posicao * 300.0 / 1023.0;
-}
-
-// ==========================================
-// COMUNICACAO COM ARBOTIX-M
-// ==========================================
-
-void enviarArbotix(String comando) {
-
-  Serial1.println(comando);
-}
-
-// Envia uma posicao bruta para um AX-12
-void controlarAX12Posicao(int id, int posicao) {
-
-  posicao = constrain(posicao, 0, AX12_POS_MAX);
-
-  if (id == AX12_ID_S3) {
-    posicaoS3 = posicao;
+void applyOutputs(bool force) {
+  uint32_t now=millis();
+  for (uint8_t i=0;i<2;++i) {
+    int pwm=(int)controller.wheel[i];
+    if (force || pwm!=lastPWM[i]) { motor(i,pwm); lastPWM[i]=pwm; }
   }
-  else if (id == AX12_ID_S4) {
-    posicaoS4 = posicao;
-  }
-
-  Serial1.print("SET ");
-  Serial1.print(id);
-  Serial1.print(" ");
-  Serial1.println(posicao);
-}
-
-// Controle padronizado por angulo
-void controlarAX12(int servo, int angulo) {
-
-  int id;
-
-  if (servo == 3) {
-    id = AX12_ID_S3;
-  }
-  else if (servo == 4) {
-    id = AX12_ID_S4;
-  }
-  else {
-    return;
-  }
-
-  angulo = constrain(angulo, 0, AX12_ANG_MAX);
-
-  int posicao = anguloParaPosicao(angulo);
-
-  controlarAX12Posicao(id, posicao);
-
-  Serial.print("S");
-  Serial.print(servo);
-
-  Serial.print(" | AX-12 ID ");
-  Serial.print(id);
-
-  Serial.print(" | Angulo solicitado: ");
-  Serial.print(angulo);
-
-  Serial.print(" graus | Posicao solicitada: ");
-  Serial.println(posicao);
-}
-
-// Solicita informacoes de um AX-12
-void consultarAX12(int id) {
-
-  Serial1.print("GET ");
-  Serial1.println(id);
-}
-
-// ==========================================
-// INTERPRETACAO DAS RESPOSTAS ARBOTIX
-// ==========================================
-
-void processarRespostaArbotix(String resposta) {
-
-  resposta.trim();
-
-  if (resposta.length() == 0) {
-    return;
-  }
-
-  // Preserva a resposta original da ArbotiX
-  Serial.println(resposta);
-
-  int id;
-  int posicao;
-  int velocidade;
-  int carga;
-  int tensao;
-  int temperatura;
-
-  int campos = sscanf(
-    resposta.c_str(),
-    "DATA %d %d %d %d %d %d",
-    &id,
-    &posicao,
-    &velocidade,
-    &carga,
-    &tensao,
-    &temperatura
-  );
-
-  if (campos != 6) {
-    return;
-  }
-
-  if (id == AX12_ID_S3) {
-    Serial.print("S3");
-  }
-  else if (id == AX12_ID_S4) {
-    Serial.print("S4");
-  }
-  else {
-    Serial.print("AX-12");
-  }
-
-  Serial.print(" | AX-12 ID ");
-  Serial.print(id);
-
-  Serial.print(" | Angulo atual: ");
-  Serial.print(posicaoParaAngulo(posicao), 1);
-  Serial.print(" graus");
-
-  Serial.print(" | Posicao: ");
-  Serial.print(posicao);
-
-  Serial.print(" | Velocidade bruta: ");
-  Serial.print(velocidade);
-
-  Serial.print(" | Carga bruta: ");
-  Serial.print(carga);
-
-  Serial.print(" | Tensao: ");
-  Serial.print(tensao / 10.0, 1);
-  Serial.print(" V");
-
-  Serial.print(" | Temperatura: ");
-  Serial.print(temperatura);
-  Serial.println(" C");
-}
-
-void receberArbotix() {
-
-  while (Serial1.available() > 0) {
-
-    char caractere = Serial1.read();
-
-    if (caractere == '\n') {
-
-      processarRespostaArbotix(respostaArbotix);
-      respostaArbotix = "";
-    }
-    else if (caractere != '\r') {
-
-      if (respostaArbotix.length() < 100) {
-        respostaArbotix += caractere;
+  for (uint8_t i=0;i<4;++i) {
+    if (controller.angle[i]<0) continue;
+    int angle=(int)controller.angle[i];
+    if (i<2) {
+      int degrees=(angle+5)/10;
+      if (!conventional[i].attached()) {
+        conventional[i].write(degrees); conventional[i].attach(SERVO_PINS[i]);
+      } else if (degrees!=(lastAngle[i]+5)/10) conventional[i].write(degrees);
+      lastAngle[i]=angle;
+    } else if (force || (angle!=lastAngle[i] && (uint32_t)(now-lastAXSend[i-2])>=50)) {
+      // Only send movement when a new commanded position exists. Feedback alone
+      // initializes the reference and must not generate movement on boot.
+      if (angle!=lastAngle[i] && lastAngle[i]!=-999) {
+        int raw=(angle*1023L+1500)/3000;
+        Serial1.print("SET "); Serial1.print(AX_IDS[i-2]); Serial1.print(' '); Serial1.println(raw);
       }
+      lastAngle[i]=angle; lastAXSend[i-2]=now;
     }
   }
 }
-
-// ==========================================
-// CENTRALIZACAO DOS SERVOS
-// ==========================================
-
-void centralizarServos() {
-
-  controlarMG996(90);
-  controlarSG90(90);
-
-  controlarAX12(3, 150);
-  controlarAX12(4, 150);
-
-  Serial.println("Centralizacao solicitada.");
-}
-
-// ==========================================
-// LEITURA DOS ENCODERS
-// ==========================================
-
-void encoderMotor1() {
-
-  bool a = digitalRead(ENC1_A);
-  bool b = digitalRead(ENC1_B);
-
-  if (a == b)
-    posicaoM1++;
-  else
-    posicaoM1--;
-}
-
-void encoderMotor2() {
-
-  bool a = digitalRead(ENC2_A);
-  bool b = digitalRead(ENC2_B);
-
-  if (a == b)
-    posicaoM2++;
-  else
-    posicaoM2--;
-}
-
-void zerarEncoders() {
-
-  noInterrupts();
-
-  posicaoM1 = 0;
-  posicaoM2 = 0;
-
-  interrupts();
-
-  Serial.println("Encoders zerados.");
-}
-
-// ==========================================
-// MONITORAMENTO
-// ==========================================
-
-void mostrarStatusAX12(int servo, int id, int posicao) {
-
-  Serial.print("S");
-  Serial.print(servo);
-
-  Serial.print(" | AX-12 ID ");
-  Serial.print(id);
-
-  Serial.print(" | Angulo solicitado: ");
-
-  if (posicao < 0) {
-    Serial.println("Desconhecido");
-  }
-  else {
-    Serial.print(posicaoParaAngulo(posicao), 1);
-    Serial.println(" graus");
+void readArbotix() {
+  for (uint8_t budget=0; budget<64 && Serial1.available(); ++budget) {
+    char c=Serial1.read();
+    if (c=='\n') {
+      if (!axDropping && axLength) {
+        axInput[axLength]=0;
+        int id,pos,vel,load,voltage,temp;
+        if (sscanf(axInput,"DATA %d %d %d %d %d %d",&id,&pos,&vel,&load,&voltage,&temp)==6 && pos>=0 && pos<=1023 && (id==1 || id==4)) {
+          uint8_t joint=id==1 ? 2 : 3;
+          bool unknown=controller.angle[joint]<0;
+          controller.feedback(joint,(pos*3000L+511)/1023,millis());
+          if (unknown || !controller.lease) lastAngle[joint]=(int)controller.angle[joint];
+          sendFrame("AXPOS",joint+1,pos);
+        }
+      }
+      axLength=0; axDropping=false;
+    } else if (c!='\r' && !axDropping) {
+      if (axLength>=sizeof(axInput)-1 || c<32 || c>126) { axLength=0; axDropping=true; }
+      else axInput[axLength++]=c;
+    }
   }
 }
-
-void mostrarStatus() {
-
-  long p1, p2;
-
-  noInterrupts();
-
-  p1 = posicaoM1;
-  p2 = posicaoM2;
-
-  interrupts();
-
-  Serial.println();
-  Serial.println("========== STATUS ==========");
-
-  // Motores NXT
-  Serial.print("M1 | PWM: ");
-  Serial.print(velocidadeM1);
-  Serial.print(" | Encoder: ");
-  Serial.println(p1);
-
-  Serial.print("M2 | PWM: ");
-  Serial.print(velocidadeM2);
-  Serial.print(" | Encoder: ");
-  Serial.println(p2);
-
-  // Servos convencionais
-  Serial.print("S1 | MG996R: ");
-  Serial.print(anguloMG996);
-  Serial.println(" graus");
-
-  Serial.print("S2 | SG90: ");
-  Serial.print(anguloSG90);
-  Serial.println(" graus");
-
-  // Servos AX-12
-  mostrarStatusAX12(3, AX12_ID_S3, posicaoS3);
-  mostrarStatusAX12(4, AX12_ID_S4, posicaoS4);
-
-  Serial.println("============================");
-
-  // Solicita os dados reais dos AX-12
-  Serial.println("Consultando dados reais dos AX-12...");
-
-  consultarAX12(AX12_ID_S3);
-  consultarAX12(AX12_ID_S4);
+void sendState() {
+  int32_t left,right;
+  noInterrupts(); left=encoder[0]; right=encoder[1]; interrupts();
+  sendFrame("ENC",left,right);
+  sendFrame("PWM",(int)controller.wheel[0],(int)controller.wheel[1]);
+  for (uint8_t i=0;i<4;++i) sendFrame("ANGLE",i+1,(int)controller.angle[i]);
+  Serial1.println("GET 1"); Serial1.println("GET 4");
 }
-
-// ==========================================
-// VALIDACAO DE NUMEROS
-// ==========================================
-
-bool lerNumero(String texto, long &valor) {
-
-  texto.trim();
-
-  if (texto.length() == 0) {
-    return false;
-  }
-
-  unsigned int inicio = 0;
-
-  if (texto[0] == '-' || texto[0] == '+') {
-    inicio = 1;
-  }
-
-  if (inicio >= texto.length()) {
-    return false;
-  }
-
-  // Limita o tamanho para evitar overflow
-  if (texto.length() - inicio > 6) {
-    return false;
-  }
-
-  for (unsigned int i = inicio; i < texto.length(); i++) {
-
-    if (!isDigit(texto[i])) {
-      return false;
-    }
-  }
-
-  valor = texto.toInt();
-
-  return true;
-}
-
-// ==========================================
-// COMANDOS ORIGINAIS DA ARBOTIX
-// ==========================================
-
-void processarComandoArbotix(String comando) {
-
-  // PING
-  if (comando == "PING") {
-
-    enviarArbotix(comando);
-    return;
-  }
-
-  // GET ID
-  if (comando.startsWith("GET ")) {
-
-    long id;
-
-    if (!lerNumero(comando.substring(4), id) ||
-        id < 0 || id > 253) {
-
-      Serial.println("ID invalido.");
-      return;
-    }
-
-    consultarAX12((int)id);
-    return;
-  }
-
-  // SET ID POSICAO
-  if (comando.startsWith("SET ")) {
-
-    String argumentos = comando.substring(4);
-    argumentos.trim();
-
-    int espaco = argumentos.indexOf(' ');
-
-    if (espaco < 0) {
-      Serial.println("Use SET ID POSICAO");
-      return;
-    }
-
-    long id;
-    long posicao;
-
-    if (!lerNumero(argumentos.substring(0, espaco), id) ||
-        !lerNumero(argumentos.substring(espaco + 1), posicao)) {
-
-      Serial.println("Argumentos invalidos.");
-      return;
-    }
-
-    if (id < 0 || id > 253) {
-
-      Serial.println("ID invalido.");
-      return;
-    }
-
-    if (posicao < 0 || posicao > AX12_POS_MAX) {
-
-      Serial.println("Posicao deve estar entre 0 e 1023.");
-      return;
-    }
-
-    controlarAX12Posicao((int)id, (int)posicao);
-  }
-}
-
-// ==========================================
-// PROCESSAMENTO DOS COMANDOS
-// ==========================================
-
-void processarComando(String comando) {
-
-  comando.trim();
-  comando.toUpperCase();
-
-  if (comando.length() == 0) {
-    return;
-  }
-
-  // ----------------------------------------
-  // COMANDOS ORIGINAIS DA ARBOTIX
-  // ----------------------------------------
-
-  if (comando == "PING" ||
-      comando.startsWith("GET ") ||
-      comando.startsWith("SET ")) {
-
-    processarComandoArbotix(comando);
-    return;
-  }
-
-  // ----------------------------------------
-  // COMANDOS GERAIS
-  // ----------------------------------------
-
-  if (comando == "STOP") {
-
-    pararMotores();
-    Serial.println("Motores NXT parados.");
-    return;
-  }
-
-  if (comando == "STATUS") {
-
-    mostrarStatus();
-    return;
-  }
-
-  if (comando == "ZERO") {
-
-    zerarEncoders();
-    return;
-  }
-
-  if (comando == "CENTER") {
-
-    centralizarServos();
-    return;
-  }
-
-  // ----------------------------------------
-  // CONSULTA INDIVIDUAL DOS AX-12
-  // ----------------------------------------
-
-  if (comando == "S3") {
-
-    consultarAX12(AX12_ID_S3);
-    return;
-  }
-
-  if (comando == "S4") {
-
-    consultarAX12(AX12_ID_S4);
-    return;
-  }
-
-  // ----------------------------------------
-  // COMANDOS INDIVIDUAIS
-  // ----------------------------------------
-
-  if (comando.length() < 4 || comando[2] != ' ') {
-
-    Serial.println("Comando invalido.");
-    return;
-  }
-
-  String tipo = comando.substring(0, 2);
-
-  long valor;
-
-  if (!lerNumero(comando.substring(3), valor)) {
-
-    Serial.println("Valor invalido.");
-    return;
-  }
-
-  // ----------------------------------------
-  // MOTORES NXT
-  // ----------------------------------------
-
-  if (tipo == "M1" || tipo == "M2") {
-
-    if (valor < -255 || valor > 255) {
-
-      Serial.println("PWM deve estar entre -255 e 255.");
-      return;
-    }
-
-    int motor = (tipo == "M1") ? 1 : 2;
-
-    controlarMotor(motor, (int)valor);
-
-    Serial.print(tipo);
-    Serial.print(" | PWM: ");
-    Serial.println(valor);
-
-    return;
-  }
-
-  // ----------------------------------------
-  // SERVOS CONVENCIONAIS
-  // ----------------------------------------
-
-  if (tipo == "S1" || tipo == "S2") {
-
-    if (valor < 0 || valor > 180) {
-
-      Serial.println("Angulo deve estar entre 0 e 180.");
-      return;
-    }
-
-    if (tipo == "S1") {
-      controlarMG996((int)valor);
-    }
-    else {
-      controlarSG90((int)valor);
-    }
-
-    return;
-  }
-
-  // ----------------------------------------
-  // SERVOS AX-12
-  // ----------------------------------------
-
-  if (tipo == "S3" || tipo == "S4") {
-
-    if (valor < 0 || valor > AX12_ANG_MAX) {
-
-      Serial.println("Angulo deve estar entre 0 e 300.");
-      return;
-    }
-
-    int servo = (tipo == "S3") ? 3 : 4;
-
-    controlarAX12(servo, (int)valor);
-
-    return;
-  }
-
-  Serial.println("Comando invalido.");
-}
-
-// ==========================================
-// MENU DE COMANDOS
-// ==========================================
-
-void mostrarMenu() {
-
-  Serial.println();
-  Serial.println("====== SISTEMA DE CONTROLE ======");
-
-  Serial.println();
-  Serial.println("MOTORES NXT:");
-  Serial.println("M1 [PWM] - NXT 1");
-  Serial.println("M2 [PWM] - NXT 2");
-
-  Serial.println();
-  Serial.println("SERVOMOTORES:");
-  Serial.println("S1 [ANG] - MG996R");
-  Serial.println("S2 [ANG] - SG90");
-  Serial.println("S3 [ANG] - AX-12 ID 1");
-  Serial.println("S4 [ANG] - AX-12 ID 4");
-
-  Serial.println();
-  Serial.println("CONSULTA INDIVIDUAL:");
-  Serial.println("S3 - Consulta AX-12 ID 1");
-  Serial.println("S4 - Consulta AX-12 ID 4");
-
-  Serial.println();
-  Serial.println("ARBOTIX - CONTROLE DIRETO:");
-  Serial.println("PING");
-  Serial.println("GET [ID]");
-  Serial.println("SET [ID] [POS]");
-
-  Serial.println();
-  Serial.println("COMANDOS GERAIS:");
-  Serial.println("STOP   - Para os NXT");
-  Serial.println("ZERO   - Zera os encoders");
-  Serial.println("CENTER - Centraliza os quatro servos");
-  Serial.println("STATUS - Consulta os seis motores");
-
-  Serial.println("=================================");
-}
-
-// ==========================================
-// SETUP
-// ==========================================
-
+void encoder1() { encoder[0]+=(digitalRead(ENC_A[0])==digitalRead(ENC_B[0])) ? 1 : -1; }
+void encoder2() { encoder[1]+=(digitalRead(ENC_A[1])==digitalRead(ENC_B[1])) ? 1 : -1; }
 void setup() {
-
-  // PC / Raspberry Pi
-  Serial.begin(115200);
-  Serial.setTimeout(30);
-
-  // ArbotiX-M
-  Serial1.begin(57600);
-
-  respostaArbotix.reserve(100);
-
-  // Ponte H - NXT
-  pinMode(M1_IN1, OUTPUT);
-  pinMode(M1_IN2, OUTPUT);
-
-  pinMode(M2_IN1, OUTPUT);
-  pinMode(M2_IN2, OUTPUT);
-
-  pararMotores();
-
-  // Encoders
-  pinMode(ENC1_A, INPUT);
-  pinMode(ENC1_B, INPUT);
-
-  pinMode(ENC2_A, INPUT);
-  pinMode(ENC2_B, INPUT);
-
-  attachInterrupt(
-    digitalPinToInterrupt(ENC1_A),
-    encoderMotor1,
-    CHANGE
-  );
-
-  attachInterrupt(
-    digitalPinToInterrupt(ENC2_A),
-    encoderMotor2,
-    CHANGE
-  );
-
-  // MG996R
-  mg996.write(90);
-  mg996.attach(MG996_PIN);
-
-  // SG90
-  sg90.write(90);
-  sg90.attach(SG90_PIN);
-
-  // AX-12 permanecem na posicao atual.
-  // Nao envia comandos de movimento na inicializacao.
-
-  Serial.println("MEGA_PRONTO");
-
-  mostrarMenu();
+  for (uint8_t i=0;i<4;++i) { digitalWrite(MOTOR_PINS[i],LOW); pinMode(MOTOR_PINS[i],OUTPUT); }
+  for (uint8_t i=0;i<2;++i) { pinMode(ENC_A[i],INPUT); pinMode(ENC_B[i],INPUT); }
+  attachInterrupt(digitalPinToInterrupt(ENC_A[0]),encoder1,CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ENC_A[1]),encoder2,CHANGE);
+  controller.stop(millis()); applyOutputs(true);
+  Serial.begin(115200); Serial1.begin(57600);
+  // No conventional servo attaches and no AX-12 position is sent at boot.
 }
-
-// ==========================================
-// LOOP
-// ==========================================
-
 void loop() {
-
-  // PC / Raspberry Pi -> Mega
-  if (Serial.available() > 0) {
-
-    String comando = Serial.readStringUntil('\n');
-
-    processarComando(comando);
+  if (controller.tick(millis())) applyOutputs(false);
+  if (inputLength && (uint32_t)(millis()-inputStarted)>=100) {
+    inputLength=0; dropping=true; controller.stop(millis()); applyOutputs(true);
   }
-
-  // ArbotiX-M -> Mega -> PC / Raspberry Pi
-  receberArbotix();
+  for (uint8_t budget=0; budget<64 && Serial.available(); ++budget) {
+    char c=Serial.read();
+    if (c=='\n') {
+      if (!dropping && inputLength) {
+        input[inputLength]=0; integrated::Frame frame;
+        if (integrated::decode(input,frame)) {
+          integrated::Frame reply=controller.process(frame,millis());
+          bool stopping=!strcmp(frame.op,"STOP") || !strcmp(frame.op,"DISARM") || !strcmp(frame.op,"HELLO") || !strcmp(reply.op,"NACK");
+          applyOutputs(stopping);
+          char out[integrated::MAX_FRAME]; integrated::encode(out,reply); Serial.print(out);
+          if (!strcmp(reply.op,"ACK") && !strcmp(frame.op,"STATE")) sendState();
+        } else { controller.stop(millis()); applyOutputs(true); }
+      }
+      inputLength=0; dropping=false;
+    } else if (!dropping) {
+      if (inputLength==sizeof(input)-1 || c<32 || c>126) {
+        inputLength=0; dropping=true; controller.stop(millis()); applyOutputs(true);
+      } else { if (!inputLength) inputStarted=millis(); input[inputLength++]=c; }
+    }
+  }
+  readArbotix();
 }

@@ -1,0 +1,149 @@
+# Dashboard → Raspberry Pi → Mega: rodas e servos
+
+O controle integrado usa o firmware
+[`sketch_TodosServos`](../firmware/arduino-mega/sketch_TodosServos/sketch_TodosServos.ino)
+com protocolo **RR2**, USB a **115200 baud, 8N1** e CRC-16. O firmware antigo
+`rover_manual` continua disponível como RR1, somente para tração.
+
+## Potência, velocidade e ângulo
+
+Nas rodas, PWM é a referência aplicada à ponte H. Não é um ângulo, velocidade
+medida ou potência elétrica em watts. Com `MOTOR_PWM=80` e slider linear em
+40%, avançar solicita **PWM 32** nos dois motores. 30% solicita PWM 24.
+Os percentuais usam o limite configurado, não o máximo nominal 255 do Arduino.
+
+A referência começa em zero e varia até **120 unidades PWM por segundo**, com
+atualização local a cada 20 ms. Assim, zero → PWM 32 leva aproximadamente
+267 ms, desde que o operador mantenha o movimento. As curvas combinam os
+percentuais linear e angular. Uma inversão desacelera até zero e aguarda pelo
+menos 50 ms antes de acelerar no outro sentido. STOP, desconexão e expiração
+da referência zeram a tração imediatamente, sem rampa de parada.
+
+Os encoders retornam **contagens relativas**. Não foi implementado movimento
+de exatamente 30°, distância em centímetros ou velocidade em RPM: isso exige
+calibrar contagens por volta, transmissão e rodas. Não há PID de velocidade.
+
+Nos servos, o alvo é informado em **graus**. O slider angular controla a
+velocidade de mudança da referência: 40% de 90°/s corresponde a 36°/s.
+Isso não garante que a posição física acompanhe essa velocidade sob carga.
+
+## Operação na dashboard
+
+1. Entre em **MANUAL** e escolha **Pilotar Rover** ou **Controlar braço**.
+2. No Rover, segure um direcional para renovar o movimento; solte para parar.
+   Um clique curto produz somente um pulso curto, sem deslocamento fixo.
+3. No braço, selecione S1/MG996R, S2/SG90, S3/AX-12A ID 1 ou S4/AX-12A ID 4.
+4. S1/S2 não têm retorno de posição. Informe um ângulo inicial correspondente
+   à montagem e clique **Aplicar ângulo inicial**. Essa ação pode mover o servo;
+   a posição anterior não é conhecida pelo software. Não há centralização no boot.
+5. S3/S4 inicializam a referência pela posição recebida da ArbotiX. Sem leitura
+   recente, os movimentos são bloqueados. Consultar posição não envia movimento.
+6. Use **−5°/+5°** para solicitar um passo com validade curta. Para um alvo maior,
+   informe o ângulo e mantenha **Segurar até o alvo** pressionado. Soltar congela
+   a referência. Um passo pode parar antes de completar se sua validade expirar,
+   especialmente com velocidade baixa; a interface mostra a referência retornada.
+7. **■ Parar** congela as referências do braço e desarma a tração. Os servos
+   mantêm sustentação/torque; não é um comando de desenergização.
+
+As teclas/setas no modo braço aumentam ou diminuem o ângulo da junta
+selecionada. Não representam movimento cartesiano da garra. Os percentuais
+do Rover e do braço permanecem independentes. Os limites exibidos são os
+configurados para cada junta, inicialmente os nominais 0–180° e 0–300°.
+
+A interface separa **alvo**, **referência comandada** e **posição medida**.
+MG996R/SG90 mostram posição medida indisponível. AX-12A mostram o retorno real
+do registrador de posição. Um ACK confirma aceitação pelo Mega, não chegada
+ao alvo. A tração mostra PWM aplicado pelo firmware e contagens dos encoders.
+
+## Ligação preparada
+
+| Interface | Ligação |
+| --- | --- |
+| Pi → Mega | Cabo USB de dados; selecionar a porta por `/dev/serial/by-id/` |
+| DRV8833 / NXT 1 | Entradas D5 e D6 |
+| DRV8833 / NXT 2 | Entradas D11 e D10; lógica reversa preservada do código recebido |
+| Encoder NXT 1 | A=D2, B=D4 |
+| Encoder NXT 2 | A=D3, B=D7 |
+| MG996R / S1 | Sinal D12 |
+| SG90 / S2 | Sinal D8 |
+| Mega → ArbotiX-M | TX1/D18 → RX da ArbotiX; RX1/D19 ← TX; GND comum |
+| AX-12A | IDs 1 e 4, firmware da ArbotiX em `CodeArbotixTestV1.0` |
+
+O RR2 integrado destina-se ao **Mega 2560 e DRV8833**. L298N permanece no
+firmware RR1 separado. As fontes dos atuadores devem ser próprias e adequadas,
+com GND comum dos sinais; não alimente motores pelo 5 V da Pi/Mega. A tensão
+de alimentação dos encoders ainda depende da conferência da montagem.
+
+## Preparação do firmware e da Pi
+
+Grave no Mega a pasta `firmware/arduino-mega/sketch_TodosServos/`, incluindo
+`rover_integrated.h`, com a biblioteca oficial **Servo 1.3.0**. A ArbotiX mantém
+seu firmware próprio de `PING`, `GET` e `SET`; não usa RR2 diretamente.
+
+A Pi precisa do pacote `pyserial` e do usuário no grupo `dialout`. A preparação
+usa as permissões existentes, sem liberar escrita pública na porta USB.
+`--serial-port auto` prefere um único identificador contendo Arduino/Mega;
+na ausência desse nome, exige uma única porta estável disponível. Se houver
+mais de uma candidata, informe o caminho explicitamente. Não seleciona uma
+porta arbitrária quando há ambiguidade.
+
+Sem Arduino conectado, inicie normalmente para usar simulação:
+
+```bash
+.venv/bin/python inicia_comunicacao.py
+```
+
+Depois de gravar o firmware, conectar a USB e conferir a montagem, habilite
+explicitamente o backend físico na estação base:
+
+```bash
+.venv/bin/python inicia_comunicacao.py --motor-backend serial \
+  --motor-firmware integrated --serial-port auto --motor-pwm 80 --motor-ramp 120
+```
+
+Não é necessário alterar `inicia_comunicacao.py` para informar a porta real:
+use `--serial-port /dev/serial/by-id/IDENTIFICADOR_REAL` quando ela existir.
+O padrão permanece simulação, mesmo com um `.env` antigo configurado para serial.
+O handshake de versão rejeita firmware RR1/legado em modo integrado.
+
+Configurações adicionais no `.env` da estação, transmitidas à Pi pelo iniciador:
+
+| Configuração | Padrão | Significado |
+| --- | --- | --- |
+| `SERVO_MAX_DEG_PER_SEC` | `90` | Limite da velocidade da referência, 1..90°/s |
+| `SERVO_LIMITS_DEG` | `[[0,180],[0,180],[0,300],[0,300]]` | Limites por S1..S4, a reduzir após calibração mecânica |
+| `MOTOR_LEASE_MS` | `300` | Validade local; o iniciador usa 300 ms |
+| `MOTOR_RAMP_PWM_PER_SEC` | `120` | Rampa do RR2; o iniciador usa `--motor-ramp` |
+
+## Mensagens e watchdog
+
+A dashboard envia pelo WebSocket/HTTP da estação; Node-RED publica comandos
+MQTT de curta validade. A Pi valida fase manual, origem, UUID, alvo, limites e
+expiração antes de enviar serial. Trocar entre rodas e braço solicita parada.
+Os novos comandos internos são:
+
+```json
+{"kind":"manual","target":"manipulator","action":"SERVO","servo_id":3,"angle_deg":150,"angular_speed_pct":40,"duration_ms":300}
+```
+
+`SERVO_REF` usa o mesmo formato para aplicar a referência inicial de S1/S2.
+Os envelopes MQTT recebem `command_id`, `timestamp` e `expires_at` na estação.
+No modo competição, permanecem nos tópicos privados da própria equipe.
+
+O quadro USB é `RR2|sessão|sequência|operação|a|b|ttl|CRC\n`.
+`HELLO`, `CAPS`, `ARM`, `WHEELS`, `DISARM`, `SERVO`, `SINIT`, `SRATE`, `RAMP`
+e `STATE` têm ACK correlacionado. `ENC`, `PWM`, `ANGLE` e `AXPOS` retornam
+telemetria. Números de encoder usam 32 bits; ângulos usam décimos de grau.
+
+O Mega recebe somente o último alvo, sem fila de movimentos. Expirar a validade
+de até 500 ms zera rodas e congela referências do braço, independentemente da
+Pi ou da rede. Consultas de telemetria e configurações de rampa não renovam
+movimentos. O cliente usa 300 ms e a dashboard renova enquanto o operador segura.
+CRC inválido, frame excessivo ou comando rejeitado desarmam a atuação.
+
+## Verificação desta entrega
+
+Firmware compilado para Mega 2560 com Arduino AVR Boards 1.8.6 e Servo 1.3.0.
+Não houve upload, acionamento de atuadores nem execução de testes. A montagem,
+os sentidos, limites mecânicos, encoders e o tempo real de parada permanecem
+para validação manual quando o hardware estiver conectado.

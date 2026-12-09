@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ MODES = frozenset({
 })
 ROVER_ACTIONS = frozenset({"AVANCAR", "RECUAR", "ESQUERDA", "DIREITA",
                            "AVANCAR_ESQUERDA", "AVANCAR_DIREITA", "RECUAR_ESQUERDA", "RECUAR_DIREITA"})
-MANUAL_ACTIONS = ROVER_ACTIONS | {"PARAR", "SUBIR", "DESCER"}
+MANUAL_ACTIONS = ROVER_ACTIONS | {"PARAR", "SUBIR", "DESCER", "SERVO", "SERVO_REF"}
 DEFAULT_SPEED_PCT = 40
 DRIVE_VECTORS = {
     "AVANCAR": (1, 0), "RECUAR": (-1, 0), "ESQUERDA": (0, 1), "DIREITA": (0, -1),
@@ -38,6 +39,18 @@ def speed_percentages(data):
             raise ValueError(f"{key} deve ser um inteiro de 0 a 100")
         result[key] = value
     return result
+
+
+def servo_parameters(data):
+    joint, angle = data.get('servo_id'), data.get('angle_deg')
+    if type(joint) is not int or not 1 <= joint <= 4:
+        raise ValueError('servo_id deve ser 1..4')
+    maximum = 180 if joint <= 2 else 300
+    if type(angle) not in (int, float) or not math.isfinite(angle) or not 0 <= angle <= maximum:
+        raise ValueError('angle_deg fora da faixa da junta')
+    if data['action'] == 'SERVO_REF' and joint > 2:
+        raise ValueError('AX-12 usa posição medida pela ArbotiX')
+    return joint, round(angle, 1)
 
 
 def drive_vector(action, *, linear_speed_pct=DEFAULT_SPEED_PCT, angular_speed_pct=DEFAULT_SPEED_PCT):
@@ -151,6 +164,10 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
                 raise ValueError("take_control deve ser booleano")
             if not isinstance(data.get("action"), str) or data["action"] not in MANUAL_ACTIONS:
                 raise ValueError("ação desconhecida")
+            if data['action'] in {'SERVO', 'SERVO_REF'}:
+                if data.get('target') != 'manipulator':
+                    raise ValueError('Comando de servo exige target manipulator')
+                servo_parameters(data)
             if isinstance(data.get("duration_ms"), bool) or not isinstance(data.get("duration_ms"), int) or not (0 < data["duration_ms"] <= 1000):
                 raise ValueError("duration_ms fora de faixa")
     else:

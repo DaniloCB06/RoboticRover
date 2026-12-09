@@ -6,7 +6,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Optional
 
-from .protocol import DEFAULT_SPEED_PCT, ROVER_ACTIONS, Received, speed_percentages
+from .protocol import DEFAULT_SPEED_PCT, ROVER_ACTIONS, Received, speed_percentages, servo_parameters
 
 ALLOWED_NEXT = {
     "SEGURO_ESPERA": {"BUSCA"},
@@ -41,6 +41,7 @@ class SimulatedController:
         self.manual_speeds = {target: {"linear_speed_pct": DEFAULT_SPEED_PCT, "angular_speed_pct": DEFAULT_SPEED_PCT}
                               for target in ("rover", "manipulator")}
         self._ids: OrderedDict[str, None] = OrderedDict()
+        self.servo_angles = {1: 90.0, 2: 90.0, 3: 150.0, 4: 150.0}  # simulation references only
 
     @property
     def selected_speeds(self):
@@ -127,11 +128,15 @@ class SimulatedController:
         if self.state != "CAPTURA_MANUAL":
             return Decision(command_id, False, "manual_command_not_allowed_in_state", self.state)
         target = data.get("target", "rover")
-        allowed = ({"SUBIR", "DESCER", "ESQUERDA", "DIREITA"} if target == "manipulator"
+        allowed = ({"SUBIR", "DESCER", "ESQUERDA", "DIREITA", "SERVO", "SERVO_REF"} if target == "manipulator"
                    else ROVER_ACTIONS)
         if data.get("take_control", False) or data["action"] not in allowed:
             return Decision(command_id, False, "action_target_mismatch", self.state)
         self.control_target = target
         self.manual_speeds[target] = speed_percentages(data)
+        if data['action'] in {'SERVO', 'SERVO_REF'}:
+            joint, angle = servo_parameters(data)
+            if self.selected_speeds['angular_speed_pct'] > 0:
+                self.servo_angles[joint] = angle
         return Decision(command_id, True, "manual_command_received_no_actuation", self.state,
                         control_target=target)

@@ -2,7 +2,7 @@
 
 Monorepo de software, comunicação MQTT, visão computacional, dashboard do operador e firmware do projeto **RoboticRover** (Competição Rover — *Mars 2020 / Perseverance*).
 
-> **Aviso de segurança e estado atual:** o cliente padrão da Raspberry Pi 3 e o simulador rodam em modo **simulação** (`MOTOR_BACKEND=simulation`) e **não acionam hardware físico** sem habilitação explícita. A tração manual via USB serial (`RR1`) e o firmware de bancada (`rover_manual`) estão preparados e validados contra Mega virtual; o manipulador (braço/garra) ainda não possui atuação integrada via software. **Parada via MQTT não substitui uma chave física de emergência.**
+> **Aviso de segurança e estado atual:** o cliente padrão da Raspberry Pi 3 e o simulador rodam em modo **simulação** (`MOTOR_BACKEND=simulation`) e **não acionam hardware físico** sem habilitação explícita. A tração manual via USB serial (`RR1`) e o firmware de bancada (`rover_manual`) estão preparados e validados contra Mega virtual; o controle integrado de rodas e servos está preparado no firmware RR2, com rampas e watchdog, e aguarda validação física. **Parada via MQTT não substitui uma chave física de emergência.**
 
 ---
 
@@ -73,7 +73,7 @@ Resumo das regras oficiais descritas em [Contrato_de_interface_das_equipes.md](C
 │                    ├── Vídeo H.264 via WebRTC/WHIP ──────────────────────────┐   │
 │                    ├── FSM, Watchdog e Cliente MQTT (roboticrover_pi3) ◄──┐  │   │
 │                    │                                                      │  │   │
-│                    └── USB Serial 115200 (Protocolo RR1 + CRC-16)         │  │   │
+│                    └── USB Serial 115200 (Protocolo RR2 + CRC-16)         │  │   │
 │                          ▼                                                │  │   │
 │                   Arduino Mega 2560 (Watchdog local + Ponte H)            │  │   │
 │                     ├── Ponte H (DRV8833 / L298N) ──► Motores LEGO NXT    │  │   │
@@ -127,6 +127,7 @@ Resumo consolidado do que já está implementado no repositório (detalhes e his
 - **Agente MQTT da competição** (`competition_rover.py`), **ponte MQTT da estação** (`competition_station.py`), **estação WebRTC** (`competition_forward.py`) e **detector CLI** (`vision/competition_detect.py`), implementando todos os tópicos de `rover/rover04/#` e assinatura de `arena/state` ([docs/COMPETICAO_ROVER04.md](docs/COMPETICAO_ROVER04.md)).
 
 ### Firmware e Ponte de Tração Manual
+- **Controle integrado RR2:** dashboard → Pi → Mega, com rampa de PWM, watchdog, encoders NXT e ângulos S1..S4 via ArbotiX quando necessário. Compilado para Mega 2560; montagem e calibração física pendentes ([guia RR2](docs/CONTROLE_INTEGRADO_RR2.md)).
 - **Ponte USB serial opt-in** (`apps/rover/roboticrover_pi3/motors.py`) e **firmware seguro de tração** (`firmware/arduino-mega/rover_manual/rover_manual.ino` + `rover_protocol.h`): protocolo ASCII `RR1` com CRC-16, sessão/sequência, watchdog independente no Mega e perfis selecionáveis para **DRV8833** (`ROVER_DRIVER=1`) e **L298N** (`ROVER_DRIVER=2`), compilados com Arduino CLI e validados em 29 testes contra Mega virtual ([docs/CONTROLE_MANUAL_MOTORES.md](docs/CONTROLE_MANUAL_MOTORES.md)).
 - **Sketches de bancada e testes individuais** em `firmware/arduino-mega/` (`CodeMegaTestV1.0`, `controle_l298n_mega`, `skecth_nzt` para LEGO NXT + encoders, `sketch_MG996R`, `sketch_SG90`, `sketch_4Servos`) e `firmware/arbotix-board/` (`CodeArbotixTestV1.0` para servos DYNAMIXEL AX-12A) — ver [firmware/firmware.md](firmware/firmware.md).
 
@@ -135,10 +136,10 @@ Resumo consolidado do que já está implementado no repositório (detalhes e his
 ## 5. O que Deve Ser Feito (Pendências e Próximos Passos)
 
 ### Prioridade Alta (Hardware em Bancada e Segurança Física)
-- [ ] **Ensaio físico da tração (`rover_manual.ino`):** confirmar o driver físico final (DRV8833 vs L298N), gravar o firmware no Arduino Mega 2560, testar com as rodas fora do chão (`MOTOR_BACKEND=serial`), calibrar sentido das rodas, PWM seguro, tempo de parada real e validar o watchdog de ≤ 0,5 s cortando o enlace.
+- [ ] **Ensaio físico integrado (`sketch_TodosServos`/RR2):** conferir DRV8833, pinagem e fontes; gravar o firmware no Arduino Mega 2560, testar com as rodas fora do chão (`MOTOR_BACKEND=serial`), calibrar sentido das rodas, PWM seguro, tempo de parada real e validar o watchdog de ≤ 0,5 s cortando o enlace.
 - [ ] **Chave física de emergência:** instalar corte físico de potência dos motores independente de software/MQTT.
-- [ ] **Encoders e controle de velocidade:** integrar leitura *interrupt-driven* dos encoders dos motores LEGO NXT no firmware principal e calibrar cinemática `(v, ω)` / PID de roda.
-- [ ] **Atuação real do manipulador (braço e garra):** fechar a arquitetura final (ArbotiX-M com AX-12A e/ou servos MG996R/SG90), calibrar limites angulares e integrar comandos reais de juntas/garra da Dashboard até o microcontrolador (mantendo a tração travada durante a captura).
+- [ ] **Encoders e controle de velocidade:** validar a leitura por interrupção dos encoders NXT no firmware RR2 e calibrar cinemática `(v, ω)` / PID de roda.
+- [ ] **Atuação real do manipulador (braço e garra):** fechar a arquitetura final (ArbotiX-M com AX-12A e/ou servos MG996R/SG90), calibrar limites angulares e validar os comandos RR2 de juntas da dashboard até o microcontrolador, mantendo a tração parada durante o controle do braço.
 
 ### Prioridade Alta (Autonomia, Visão e Telemetria Real)
 - [ ] **Integrar busca e aproximação autônoma física (`tag25h9`):** calibrar intrinsecamente a webcam real, conectar o detector de AprilTags ao controle de busca/aproximação na Pi e chamar `RoverMqtt.complete_approach(tag, search_id)` somente após confirmação física de chegada/parada.
@@ -357,7 +358,7 @@ Todas as variáveis de ambiente estão documentadas em [.env.example](.env.examp
 | Grupo | Variáveis Principais | Uso |
 | --- | --- | --- |
 | **MQTT Local** | `MQTT_HOST`, `MQTT_PORT`, `MQTT_CLIENT_ID`, `STATION_SOURCE`, `HEARTBEAT_TIMEOUT` | Broker local (`127.0.0.1:1883`), Node-RED (`1880`) e timeout de 4 s |
-| **Tração USB (Opt-in)** | `MOTOR_BACKEND=simulation`, `MOTOR_SERIAL_PORT`, `MOTOR_PWM=80`, `MOTOR_LEASE_MS=300` | Habilita ponte serial `RR1` apenas com `MOTOR_BACKEND=serial` |
+| **Tração USB (Opt-in)** | `MOTOR_BACKEND=simulation`, `MOTOR_SERIAL_PORT`, `MOTOR_PWM=80`, `MOTOR_LEASE_MS=300` | Habilita RR2 integrado apenas com `MOTOR_BACKEND=serial`; RR1 exige `--motor-firmware traction` |
 | **Competição (`rover04`)** | `COMPETITION_HOST`, `COMPETITION_TEAM=rover04`, `COMPETITION_PASSWORD`, `COMPETITION_MQTT_PORT` | Credenciais e endereço do servidor oficial da arena |
 | **Visão na Estação** | `STATION_VISION_MODEL`, `STATION_VISION_CONFIDENCE`, `STATION_VISION_DEVICE`, `STATION_TAG_FAMILY=tag25h9` | Configuração do serviço `station_vision.py` e persistência em `.runtime/` |
 
@@ -399,7 +400,7 @@ apps/rover/rover/              Simulador completo do Rover (FSM, sensores artifi
 apps/rover/roboticrover_pi3/   Cliente real da Pi 3 (MQTT, câmera, WebRTC, competição, visão estação, ponte USB)
 apps/station/node-red/         Fluxos Node-RED (flows.json), Dashboard (dashboard.html), settings.js e sync-dashboard.js
 vision/                        YOLO (weights_model.pt, competition_detect.py) e seguidor AprilTag (seguidor_apriltag_pi3.py)
-firmware/arduino-mega/         rover_manual (RR1 + watchdog), CodeMegaTestV1.0, L298N, LEGO NXT e sketches de servos
+firmware/arduino-mega/         sketch_TodosServos (RR2 integrado), rover_manual (RR1), encoders e sketches de bancada
 firmware/arbotix-board/        Firmware experimental da ArbotiX-M para servos DYNAMIXEL AX-12A
 shared/contracts/              JSON Schema v1 (messages.schema.json) e contrato MQTT_V1.md
 infra/mqtt/                    Configurações Mosquitto (desenvolvimento e estação local)

@@ -27,7 +27,7 @@ Por padrão, o script conecta a `puc@puc.local`, solicita a senha SSH no própri
 
 Se o usuário ou caminho do projeto na Pi forem diferentes, use `--pi usuario@IP` e `--pi-dir /caminho/absoluto/RoboticRover`. `--mac-ip` permite informar o IPv4 do Mac quando necessário.
 
-Por padrão, o iniciador força `MOTOR_BACKEND=simulation` na Pi, mesmo que o `.env` remoto contenha uma opção física antiga. Para o teste futuro com o Mega preparado, use `--motor-backend serial --serial-port /dev/serial/by-id/IDENTIFICADOR_REAL` e, opcionalmente, `--motor-pwm 80`, `--invert-left` ou `--invert-right`. Isso vale nos modos 1 e 2. A instalação do extra `motor-control`, a escolha do firmware/pinagem e o roteiro estão em [CONTROLE_MANUAL_MOTORES.md](CONTROLE_MANUAL_MOTORES.md).
+Por padrão, o iniciador força `MOTOR_BACKEND=simulation` na Pi, mesmo que o `.env` remoto contenha uma opção física antiga. Para o controle integrado com o Mega preparado, consulte [RR2](CONTROLE_INTEGRADO_RR2.md). Para o ensaio legado RR1, use `--motor-backend serial --motor-firmware traction --serial-port /dev/serial/by-id/IDENTIFICADOR_REAL` e, opcionalmente, `--motor-pwm 80`, `--invert-left` ou `--invert-right`. Isso vale nos modos 1 e 2. A instalação do extra `motor-control`, a escolha do firmware/pinagem e o roteiro estão em [CONTROLE_MANUAL_MOTORES.md](CONTROLE_MANUAL_MOTORES.md).
 
 ## Processos iniciados
 
@@ -52,7 +52,7 @@ O botão **⤢** de cada câmera amplia a visão escolhida sobre toda a área es
 
 O cartão **Velocidade** tem dois sliders, **Linear** e **Angular**, de 0% a 100%, ambos com padrão **40%** ao abrir/recarregar a página. Ao alternar entre **Pilotar Rover** e **Controlar braço**, os sliders mostram os valores próprios daquele destino, preservados durante a sessão. Linear controla avanço/ré no Rover e subir/descer no braço; angular controla giros no Rover e movimentos laterais no braço. Os valores acompanham cada comando manual, inclusive os enviados por WASD/setas. Alterar um slider sozinho não inicia movimento. As próximas renovações de um movimento mantido usam os novos valores; uma referência final zero solicita parada. A seleção da peça e as tags permanecem acessíveis pelo botão **Busca ⚙**.
 
-Na tração USB, 100% corresponde a `MOTOR_PWM`, sem ampliar o limite configurado; o padrão 40% com `MOTOR_PWM=80` gera PWM 32 em avanço/recuo. O braço recebe e armazena os percentuais no controlador/simulador, mas sua atuação física ainda não está implementada. Atualize **todo `apps/rover/roboticrover_pi3/` na Pi** antes de usar esta dashboard: o iniciador verifica o suporte a velocidades e recusa o cliente antigo, que ignoraria os sliders. Detalhes em [CONTROLE_MANUAL_MOTORES.md](CONTROLE_MANUAL_MOTORES.md).
+Na tração USB, 100% corresponde a `MOTOR_PWM`, sem ampliar o limite configurado; o padrão 40% com `MOTOR_PWM=80` gera PWM 32 em avanço/recuo. No modo integrado RR2, o braço usa a velocidade angular da junta selecionada. S1/S2 exigem aplicação explícita da referência inicial e S3/S4 usam a posição retornada pela ArbotiX. O painel separa referência de posição medida; detalhes e porta USB em [Controle integrado RR2](CONTROLE_INTEGRADO_RR2.md). Atualize **todo `apps/rover/roboticrover_pi3/` na Pi** antes de usar esta dashboard: o iniciador verifica o suporte a velocidades e recusa o cliente antigo, que ignoraria os sliders. Detalhes em [CONTROLE_MANUAL_MOTORES.md](CONTROLE_MANUAL_MOTORES.md).
 
 ## Missão, identificação manual e publicação
 

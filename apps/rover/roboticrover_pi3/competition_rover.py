@@ -124,7 +124,7 @@ class CompetitionRover(RoverMqtt):
         else:
             self._stop_drive()
             axis = "linear_speed_pct" if data["action"] in {"SUBIR", "DESCER"} else "angular_speed_pct"
-            self.collecting = speed_percentages(data)[axis] > 0
+            self.collecting = data['action'] != 'SERVO_REF' and speed_percentages(data)[axis] > 0
 
     def _on_message(self, client, userdata, msg):
         if msg.retain:

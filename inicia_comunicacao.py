@@ -123,6 +123,7 @@ required = ["roboticrover_pi3.camera", "roboticrover_pi3.competition_video", "ai
 mission_events = importlib.util.find_spec("roboticrover_pi3.rover_navigation") is not None
 missing = [module for module in required if importlib.util.find_spec(module) is None]
 speed_controls = False
+integrated_controls = False
 if not missing:
     from roboticrover_pi3 import protocol
     from roboticrover_pi3.controller import SimulatedController
@@ -131,6 +132,7 @@ if not missing:
                       and hasattr(SimulatedController, "selected_speeds")
                       and all(key in inspect.signature(SerialMotors.move).parameters
                               for key in ("linear_speed_pct", "angular_speed_pct")))
+    integrated_controls = callable(getattr(SerialMotors, 'servo', None)) and 'SERVO' in protocol.MANUAL_ACTIONS
 running = []
 for item in Path("/proc").iterdir():
     if not item.name.isdigit(): continue
@@ -150,6 +152,10 @@ camera = Path("/dev/v4l/by-id/usb-Generic_USB2.0_PC_CAMERA-video-index0").exists
 print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "missing": missing,
                   "mission_events": mission_events,
                   "speed_controls": speed_controls,
+                  "integrated_controls": integrated_controls,
+                  "serial_available": importlib.util.find_spec('serial') is not None,
+                  "serial_ports": [str(p) for p in Path('/dev/serial/by-id').glob('*')],
+                  "requested_serial_exists": len(__import__('sys').argv)>2 and Path(__import__('sys').argv[2]).exists(),
                   "running": running, "ports": ports, "camera": camera,
                   "ffmpeg": __import__("shutil").which("ffmpeg")}))
 '''
@@ -286,7 +292,7 @@ class Launcher:
 
     def check_pi(self):
         python = self.args.pi_dir + "/apps/rover/.venv/bin/python"
-        command = shlex.join([python, "-c", REMOTE_CHECK, self.args.pi_dir])
+        command = shlex.join([python, "-c", REMOTE_CHECK, self.args.pi_dir, self.args.serial_port])
         result = subprocess.run(self.ssh() + [command], input="", capture_output=True, text=True, timeout=25)
         if result.returncode:
             raise RuntimeError("Não foi possível verificar a instalação na Pi:\n" + result.stderr.strip())
@@ -297,6 +303,17 @@ class Launcher:
             raise RuntimeError("Faltam módulos na Pi: " + ", ".join(info["missing"]))
         if not info.get("speed_controls"):
             raise RuntimeError("Atualize todo apps/rover/roboticrover_pi3 na Pi: o cliente instalado ainda não aplica os sliders de velocidade linear/angular.")
+        if not info.get('integrated_controls'):
+            raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta o controle integrado de rodas e servos RR2.')
+        if self.args.motor_backend == 'serial':
+            if not info.get('serial_available'):
+                raise RuntimeError('Instale pyserial na venv da Pi antes de usar o backend serial.')
+            ports = info.get('serial_ports', [])
+            preferred = [p for p in ports if any(name in p.lower() for name in ('arduino','mega'))]
+            if self.args.serial_port == 'auto' and len(preferred or ports) != 1:
+                raise RuntimeError('Mega USB ausente ou porta ambígua. Use simulação até conectar ou informe --serial-port.')
+            if self.args.serial_port != 'auto' and not info.get('requested_serial_exists'):
+                raise RuntimeError('A porta serial informada não existe na Pi. Conecte o Mega ou use simulação.')
         if info["running"] or info["ports"]:
             raise RuntimeError("Já há processos/portas do Rover ativos na Pi. Pare-os primeiro: " +
                                json.dumps({"processos": info["running"], "portas": info["ports"]}))
@@ -642,8 +659,10 @@ def main():
     parser.add_argument("--mac-ip", help="IPv4 do Mac; por padrão é obtido da sessão SSH")
     parser.add_argument("--motor-backend", choices=("simulation", "serial"), default="simulation",
                         help="Tração: simulation (padrão) ou serial (somente após preparar Mega/fiação)")
-    parser.add_argument("--serial-port", default="", help="Porta /dev/serial/by-id/... do Mega na Pi")
+    parser.add_argument("--serial-port", default="auto", help="auto escolhe um único Mega USB; ou /dev/serial/by-id/...")
     parser.add_argument("--motor-pwm", type=int, default=80, help="PWM de bancada (1..120)")
+    parser.add_argument('--motor-firmware', choices=('integrated','traction'), default='integrated', help='integrated=RR2 com servos; traction=rover_manual RR1')
+    parser.add_argument('--motor-ramp', type=int, default=120, help='Rampa de aceleração em PWM/s (10..600)')
     parser.add_argument("--invert-left", action="store_true", help="Inverte o sentido do motor esquerdo")
     parser.add_argument("--invert-right", action="store_true", help="Inverte o sentido do motor direito")
     parser.add_argument("--dry-run", action="store_true", help="Exibe o plano sem iniciar processos ou SSH")
@@ -658,8 +677,11 @@ def main():
         return
     from roboticrover_pi3.motors import MotorConfig
     try:
-        MotorConfig(backend=args.motor_backend, port=args.serial_port, pwm=args.motor_pwm)
-    except ValueError as exc:
+        MotorConfig(backend=args.motor_backend, port=args.serial_port, pwm=args.motor_pwm,
+                    firmware=args.motor_firmware, ramp_pwm_per_sec=args.motor_ramp,
+                    servo_deg_per_sec=int(os.getenv('SERVO_MAX_DEG_PER_SEC','90')),
+                    servo_limits=tuple(tuple(v) for v in json.loads(os.getenv('SERVO_LIMITS_DEG','[[0,180],[0,180],[0,300],[0,300]]'))))
+    except (ValueError,TypeError) as exc:
         parser.error(str(exc))
     arena = (Arena.from_env() if mode == 2 else
              Arena(os.getenv("COMPETITION_HOST") or "127.0.0.1", os.getenv("COMPETITION_TEAM") or "rover04",
@@ -724,6 +746,9 @@ def main():
             # Nunca herda um backend físico antigo do .env remoto sem opt-in na CLI.
             remote_environment.update(MOTOR_BACKEND=args.motor_backend, MOTOR_SERIAL_PORT=args.serial_port,
                                       MOTOR_PWM=str(args.motor_pwm), MOTOR_LEASE_MS="300",
+                                      MOTOR_FIRMWARE=args.motor_firmware, MOTOR_RAMP_PWM_PER_SEC=str(args.motor_ramp),
+                                      SERVO_MAX_DEG_PER_SEC=os.getenv('SERVO_MAX_DEG_PER_SEC','90'),
+                                      SERVO_LIMITS_DEG=os.getenv('SERVO_LIMITS_DEG','[[0,180],[0,180],[0,300],[0,300]]'),
                                       MOTOR_INVERT_LEFT="1" if args.invert_left else "0",
                                       MOTOR_INVERT_RIGHT="1" if args.invert_right else "0",
                                       NAVIGATION_SOURCE=os.getenv("NAVIGATION_SOURCE", "station-navigation"),

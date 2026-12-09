@@ -119,6 +119,9 @@
               "minimum": 0,
               "maximum": 100,
               "default": 40
+            },
+            "hardware": {
+              "type": "object"
             }
           },
           "required": [
@@ -148,13 +151,25 @@
               "type": "number",
               "minimum": -40,
               "maximum": 125
+            },
+            "hardware": {
+              "type": "object"
             }
           },
-          "required": [
-            "battery_percent",
-            "temperature_c"
-          ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "battery_percent",
+                "temperature_c"
+              ]
+            },
+            {
+              "required": [
+                "hardware"
+              ]
+            }
+          ]
         }
       }
     },
@@ -242,6 +257,9 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 240
+            },
+            "hardware": {
+              "type": "object"
             }
           },
           "required": [
@@ -319,7 +337,9 @@
                 "ESQUERDA",
                 "DIREITA",
                 "SUBIR",
-                "DESCER"
+                "DESCER",
+                "SERVO",
+                "SERVO_REF"
               ]
             },
             "target": {
@@ -347,6 +367,16 @@
               "minimum": 0,
               "maximum": 100,
               "default": 40
+            },
+            "servo_id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "angle_deg": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 300
             }
           },
           "required": [
@@ -355,7 +385,68 @@
             "action",
             "duration_ms"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "SERVO",
+                      "SERVO_REF"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "target",
+                  "servo_id",
+                  "angle_deg"
+                ],
+                "properties": {
+                  "target": {
+                    "const": "manipulator"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "servo_id": {
+                    "maximum": 2
+                  }
+                },
+                "required": [
+                  "servo_id"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "angle_deg": {
+                    "maximum": 180
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "action": {
+                    "const": "SERVO_REF"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "servo_id": {
+                    "maximum": 2
+                  }
+                }
+              }
+            }
+          ]
         }
       }
     },
@@ -421,6 +512,9 @@
               "minimum": 0,
               "maximum": 100,
               "default": 40
+            },
+            "hardware": {
+              "type": "object"
             }
           },
           "required": [

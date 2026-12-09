@@ -4,14 +4,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 import binascii
 import math
+import json
 import os
+from pathlib import Path
 import secrets
 import time
 
 from .protocol import DEFAULT_SPEED_PCT, drive_vector
 
 MAX_FRAME = 128
-OPCODES = {"HELLO": 1, "ARM": 2, "WHEELS": 3, "STOP": 4, "DISARM": 5}
+OPCODES = {"HELLO": 1, "ARM": 2, "WHEELS": 3, "STOP": 4, "DISARM": 5,
+           "CAPS": 6, "SERVO": 7, "STATE": 8, "SRATE": 9, "RAMP": 10, "SINIT": 11}
 
 
 class MotorError(RuntimeError):
@@ -21,19 +24,33 @@ class MotorError(RuntimeError):
 @dataclass(frozen=True)
 class MotorConfig:
     backend: str = "simulation"
-    port: str = ""
+    port: str = "auto"
     pwm: int = 80
     lease_ms: int = 300
     ack_timeout: float = 0.15
     reset_delay: float = 2.0
     invert_left: bool = False
     invert_right: bool = False
+    firmware: str = "integrated"
+    ramp_pwm_per_sec: int = 120
+    servo_deg_per_sec: int = 90
+    servo_limits: tuple = ((0, 180), (0, 180), (0, 300), (0, 300))
 
     def __post_init__(self):
         if self.backend not in ("simulation", "serial"):
             raise ValueError("MOTOR_BACKEND deve ser simulation ou serial")
-        if self.backend == "serial" and (not self.port.startswith("/dev/") or "\n" in self.port):
-            raise ValueError("MOTOR_SERIAL_PORT deve indicar explicitamente a porta /dev/ do Mega")
+        if self.backend == "serial" and self.port != "auto" and (not self.port.startswith("/dev/") or any(c in self.port for c in "\n\r\0")):
+            raise ValueError("MOTOR_SERIAL_PORT deve ser auto ou a porta /dev/ do Mega")
+        if self.firmware not in ("integrated", "traction"):
+            raise ValueError("MOTOR_FIRMWARE deve ser integrated (RR2) ou traction (RR1)")
+        if not 10 <= self.ramp_pwm_per_sec <= 600 or not 1 <= self.servo_deg_per_sec <= 90:
+            raise ValueError("Rampa deve ser 10..600 PWM/s; velocidade dos servos 1..90 graus/s")
+        if len(self.servo_limits) != 4:
+            raise ValueError("SERVO_LIMITS_DEG deve conter quatro pares de limites")
+        for limits, maximum in zip(self.servo_limits, (180, 180, 300, 300)):
+            if (len(limits) != 2 or any(type(v) is not int for v in limits)
+                    or not 0 <= limits[0] < limits[1] <= maximum):
+                raise ValueError("Limites dos servos inválidos")
         if not 1 <= self.pwm <= 120 or not 100 <= self.lease_ms <= 500:
             raise ValueError("MOTOR_PWM deve ser 1..120 e MOTOR_LEASE_MS 100..500 (limites de bancada)")
         if not math.isfinite(self.ack_timeout) or not 0.02 <= self.ack_timeout <= 0.5:
@@ -43,26 +60,29 @@ class MotorConfig:
 
     @classmethod
     def from_env(cls):
-        return cls(os.getenv("MOTOR_BACKEND", "simulation"), os.getenv("MOTOR_SERIAL_PORT", ""),
+        return cls(os.getenv("MOTOR_BACKEND", "simulation"), os.getenv("MOTOR_SERIAL_PORT", "auto"),
                    int(os.getenv("MOTOR_PWM", "80")), int(os.getenv("MOTOR_LEASE_MS", "300")),
                    float(os.getenv("MOTOR_ACK_TIMEOUT_SEC", ".15")), float(os.getenv("MOTOR_RESET_DELAY_SEC", "2")),
-                   os.getenv("MOTOR_INVERT_LEFT", "0") == "1", os.getenv("MOTOR_INVERT_RIGHT", "0") == "1")
+                   os.getenv("MOTOR_INVERT_LEFT", "0") == "1", os.getenv("MOTOR_INVERT_RIGHT", "0") == "1",
+                   os.getenv("MOTOR_FIRMWARE", "integrated"), int(os.getenv("MOTOR_RAMP_PWM_PER_SEC", "120")),
+                   int(os.getenv("SERVO_MAX_DEG_PER_SEC", "90")),
+                   tuple(tuple(v) for v in json.loads(os.getenv("SERVO_LIMITS_DEG", "[[0,180],[0,180],[0,300],[0,300]]"))))
 
 
-def frame(session, sequence, operation, a=0, b=0, ttl=0):
-    body = f"RR1|{session:08X}|{sequence}|{operation}|{a}|{b}|{ttl}".encode("ascii")
+def frame(session, sequence, operation, a=0, b=0, ttl=0, *, version="RR1"):
+    body = f"{version}|{session:08X}|{sequence}|{operation}|{a}|{b}|{ttl}".encode("ascii")
     return body + f"|{binascii.crc_hqx(body, 0xFFFF):04X}\n".encode("ascii")
 
 
-def parse_frame(raw):
+def parse_frame(raw, *, version="RR1"):
     if len(raw) > MAX_FRAME or not raw.endswith(b"\n"):
         raise ValueError("quadro serial incompleto/excessivo")
     try:
         body, checksum = raw[:-1].rsplit(b"|", 1)
         if len(checksum) != 4 or int(checksum, 16) != binascii.crc_hqx(body, 0xFFFF):
             raise ValueError("CRC inválido")
-        version, session, seq, op, a, b, ttl = body.decode("ascii").split("|")
-        if version != "RR1" or len(session) != 8:
+        received_version, session, seq, op, a, b, ttl = body.decode("ascii").split("|")
+        if received_version != version or len(session) != 8:
             raise ValueError("versão inválida")
         return int(session, 16), int(seq), op, int(a), int(b), int(ttl)
     except (UnicodeError, ValueError) as exc:
@@ -79,11 +99,72 @@ class SerialMotors:
         self.deadline = 0.0
         self.fault = None
         self.left = self.right = 0
+        self.version = "RR2" if config.firmware == "integrated" else "RR1"
+        self.port = config.port
+        self._pending = bytearray()
+        self.last_poll = float('-inf')
+        self.feedback = {}
+        self.servo_targets = {}
+
+    def snapshot(self):
+        joints = {}
+        for i in range(1, 5):
+            angle = self.feedback.get(('ANGLE', i))
+            measured = self.feedback.get(('AXPOS', i))
+            joints[str(i)] = {'commanded_deg': angle[0] if angle else None,
+                             'target_deg': self.servo_targets.get(i, angle[0] if angle else None),
+                             'measured_deg': measured[0] if measured else None,
+                             'feedback_age_ms': round((self.clock()-measured[1])*1000) if measured else None,
+                             'limits_deg': list(self.config.servo_limits[i-1])}
+        return {'backend': 'serial', 'protocol': self.version, 'port': self.port,
+                'connected': self.serial is not None and not self.fault, 'fault': self.fault,
+                'max_pwm': self.config.pwm, 'ramp_pwm_per_sec': self.config.ramp_pwm_per_sec,
+                'servo_max_deg_per_sec': self.config.servo_deg_per_sec,
+                'target_pwm': [self.left, self.right], 'applied_pwm': self.feedback.get('PWM'),
+                'encoders': self.feedback.get('ENC'), 'servos': joints}
+
+    def _consume(self, received):
+        session, _, op, a, b, _ = received
+        if session != self.session:
+            return
+        if op in ('PWM', 'ENC'):
+            self.feedback[op] = [a, b]
+        elif op in ('ANGLE', 'AXPOS') and 1 <= a <= 4:
+            maximum = 1800 if a < 3 else 3000
+            if op == 'ANGLE' and -1 <= b <= maximum:
+                self.feedback[(op, a)] = (None if b < 0 else b/10, self.clock())
+            elif op == 'AXPOS' and a >= 3 and 0 <= b <= 1023:
+                self.feedback[(op, a)] = (round(b*300/1023, 1), self.clock())
+
+    def _read(self):
+        value = self.serial.read(1)
+        if not value:
+            return None
+        self._pending.extend(value)
+        if len(self._pending) > MAX_FRAME:
+            raise MotorError('resposta serial excessiva')
+        if not self._pending.endswith(b'\n'):
+            return None
+        raw = bytes(self._pending)
+        self._pending.clear()
+        try:
+            received = parse_frame(raw, version=self.version)
+        except ValueError:
+            return None
+        self._consume(received)
+        return received
 
     def start(self):
         if self.serial is not None:
             return
         try:
+            if self.port == 'auto':
+                ports = sorted(Path('/dev/serial/by-id').glob('*'))
+                preferred = [p for p in ports if any(s in p.name.lower() for s in ('arduino', 'mega'))]
+                ports = preferred or ports
+                if len(ports) != 1:
+                    raise MotorError('Conecte um único Mega USB ou informe --serial-port /dev/serial/by-id/IDENTIFICADOR_REAL')
+                self.port = str(ports[0])
             factory = self.factory
             if factory is None:
                 try:
@@ -91,12 +172,18 @@ class SerialMotors:
                 except ImportError as exc:
                     raise MotorError("Instale o extra motor-control (pyserial) na Pi") from exc
                 factory = Serial
-            self.serial = factory(self.config.port, baudrate=115200, timeout=0.01,
+            self.serial = factory(self.port, baudrate=115200, timeout=0.01,
                                   write_timeout=self.config.ack_timeout, exclusive=True)
             self.sleep(self.config.reset_delay)
             self.serial.reset_input_buffer()
             self._request("HELLO")
             self.stop()
+            if self.version == 'RR2':
+                reply = self._request('CAPS')
+                if reply[5] != 2:
+                    raise MotorError('Grave sketch_TodosServos com suporte RR2 no Mega')
+                self._request('RAMP', self.config.ramp_pwm_per_sec)
+                self._request('STATE')
         except Exception as exc:
             self._fail(exc)
 
@@ -107,30 +194,25 @@ class SerialMotors:
             self.sequence += 1
             if self.sequence > 0xFFFFFFFF:
                 raise MotorError("sequência esgotada; reinicie o cliente")
-            packet = frame(self.session, self.sequence, operation, a, b, ttl)
+            packet = frame(self.session, self.sequence, operation, a, b, ttl, version=self.version)
             if self.serial.write(packet) != len(packet):
                 raise MotorError("escrita serial incompleta")
             until = self.clock() + self.config.ack_timeout
-            pending = bytearray()
             while self.clock() < until:
-                pending.extend(self.serial.read(1))
-                if len(pending) > MAX_FRAME:
-                    raise MotorError("resposta serial excessiva")
-                if not pending.endswith(b"\n"):
+                received = self._read()
+                if received is None:
                     continue
-                try:
-                    session, seq, op, code, armed, _ = parse_frame(bytes(pending))
-                except ValueError:
-                    pending.clear()
-                    continue
-                pending.clear()
+                session, seq, op, code, armed, _ = received
                 if session != self.session or seq != self.sequence:
                     continue
-                expected_armed = 1 if operation in ("ARM", "WHEELS") else 0
-                if op != "ACK" or code != OPCODES[operation] or armed != expected_armed:
+                if op not in ('ACK', 'NACK'):
+                    continue
+                expected_armed = 1 if operation in ("ARM", "WHEELS") else (int(self.armed) if operation in ('STATE', 'CAPS', 'SRATE', 'RAMP') else 0)
+                valid_armed = armed in (0,1) if operation=='STATE' else armed == expected_armed
+                if op != "ACK" or code != OPCODES[operation] or not valid_armed:
                     raise MotorError(f"Mega recusou {operation}: {op}/{code}")
                 self.armed = bool(armed)
-                return
+                return received
             raise MotorError("timeout esperando ACK do Mega")
         except Exception as exc:
             self._fail(exc)
@@ -142,7 +224,7 @@ class SerialMotors:
         self.armed = False
         if self.serial is not None:
             try:
-                self.serial.write(frame(self.session, min(self.sequence + 1, 0xFFFFFFFF), "DISARM"))
+                self.serial.write(frame(self.session, min(self.sequence + 1, 0xFFFFFFFF), "DISARM", version=self.version))
             except Exception:
                 pass
             try:
@@ -166,7 +248,7 @@ class SerialMotors:
         if left == 0 and right == 0:
             self.stop()
             return
-        if self.left * left < 0 or self.right * right < 0:
+        if self.version == 'RR1' and (self.left * left < 0 or self.right * right < 0):
             self.stop()
             self.sleep(.05)  # Intervalo provisório de bancada; medir sob carga.
         if not self.armed:
@@ -199,7 +281,7 @@ class SerialMotors:
             raise MotorError("comando já expirado")
         started = self.clock()
         # Trocar de sentido exige parar antes (o Mega recusa inversão direta).
-        if self.left * left < 0 or self.right * right < 0:
+        if self.version == 'RR1' and (self.left * left < 0 or self.right * right < 0):
             self.stop()
             self.sleep(.05)
         if not self.armed:
@@ -216,12 +298,59 @@ class SerialMotors:
         self.deadline = 0
         self.left = self.right = 0
         self._request("DISARM")
+        self.servo_targets.clear()
+
+    def servo(self, joint, angle_deg, duration_ms, *, speed_pct=DEFAULT_SPEED_PCT, reference=False):
+        if self.version != 'RR2':
+            raise MotorError('Controle do braço requer firmware integrado RR2')
+        low, high = self.config.servo_limits[joint-1]
+        if not low <= angle_deg <= high:
+            raise MotorError('Ângulo fora dos limites configurados para a junta')
+        if self.armed or self.left or self.right:
+            self.stop()
+        if not 0 < speed_pct <= 100:
+            self.stop()
+            return
+        if reference:
+            self.stop()
+            if joint not in (1, 2):
+                raise MotorError('AX-12 usa a referência lida pela ArbotiX')
+            known = self.feedback.get(('ANGLE', joint))
+            if known and known[0] is not None:
+                raise MotorError('Referência já definida; use o movimento gradual da junta')
+            self._request('SINIT', joint, round(angle_deg*10))
+            self.feedback[('ANGLE', joint)] = (angle_deg, self.clock())
+        else:
+            known = self.feedback.get(('ANGLE', joint))
+            if not known or known[0] is None:
+                raise MotorError('Defina a referência de S1/S2 ou aguarde o retorno da ArbotiX em S3/S4')
+            started = self.clock()
+            self._request('SRATE', joint, max(1, round(self.config.servo_deg_per_sec*speed_pct/10)))
+            ttl = min(duration_ms, self.config.lease_ms)-int((self.clock()-started)*1000)
+            if ttl <= 0:
+                self.stop()
+                raise MotorError('Comando do braço expirou antes do envio')
+            self.deadline = started+min(duration_ms,self.config.lease_ms)/1000
+            self._request('SERVO', joint, round(angle_deg*10), ttl)
+        self.servo_targets[joint] = angle_deg
 
     def tick(self, current):
+        stopped = False
         if self.deadline and current >= self.deadline:
             self.stop()
-            return True
-        return False
+            stopped = True
+        if self.version == 'RR2' and current-self.last_poll >= .5:
+            self.last_poll = current
+            self._request('STATE')
+        if self.version == 'RR2':
+            try:
+                for _ in range(1024):
+                    if not self.serial.in_waiting:
+                        break
+                    self._read()
+            except Exception as exc:
+                self._fail(exc)
+        return stopped
 
     def close(self):
         if self.serial is not None:
