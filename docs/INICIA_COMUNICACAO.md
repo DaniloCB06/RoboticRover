@@ -10,6 +10,8 @@ Essa execução já habilita controle físico **serial**, firmware **integrado R
 porta USB **automática**, PWM máximo **255**, câmera do Rover, visão na estação
 e dashboard. Os sliders iniciam em 40%, correspondentes a PWM 102 no Rover.
 Os comandos de movimento continuam sendo enviados pelo operador na dashboard.
+O PWM das rodas é aplicado diretamente aos dois lados na mesma atualização,
+sem rampa de aceleração. Os sentidos corrigidos valem para botões, setas e WASD.
 
 O modo de rede é **automático**, sem menu: se o servidor configurado do professor
 responder nas portas MQTT e WHIP, usa competição; caso contrário, usa comunicação
@@ -175,6 +177,8 @@ Esse prazo controla somente a vida dos processos. Não amplia a validade dos com
 Se a sessão SSH encerrar ou deixar de aceitar renovações, o iniciador mantém **Mosquitto, vídeo, visão, ponte MQTT e dashboard no Mac** abertos e tenta recuperar a comunicação. Antes de iniciar outra sessão de serviços, verifica novamente a instalação, a câmera e a ausência de processos/portas já ocupados na Pi. Assim, aguarda o supervisor anterior encerrar e não cria instâncias duplicadas nem encerra serviços de outra execução. A Pi pode continuar indisponível por falha de rede, energia ou sistema; nesse caso, o terminal informa a pendência e repete a tentativa. **Ctrl+C** encerra também essa espera.
 
 A reconexão reutiliza o compartilhamento SSH enquanto ele estiver disponível. Se a conexão autenticada tiver sido perdida e não houver autenticação por chave, a Pi poderá solicitar a senha novamente no mesmo terminal. A senha não é salva. Após recuperar a Pi, os clientes são iniciados com seus estados e autorizações iniciais; comandos de movimento anteriores não são reenviados. O operador deve solicitar **MANUAL** ou **BUSCA** novamente.
+
+A configuração de inicialização é preservada antes da primeira sincronização de relógio. Se a Pi não responder nessa etapa, o iniciador mantém os serviços do Mac ativos e tenta novamente com a mesma configuração. Cada tentativa obtém uma nova referência de tempo; os serviços da Pi só são iniciados após uma sincronização válida.
 
 As mensagens e erros do SSH ficam em `.runtime/comunicacao-DATA-HORA-PID-ssh.log`, junto dos logs locais. O terminal inclui o código de saída do SSH; quando o supervisor identifica a queda de um serviço, informa seu código e o caminho do log correspondente na Pi. A mensagem de confirmação de encerramento remoto inclui o motivo. Se a rede cair durante a parada, o Mac informa quando não recebeu a confirmação da Pi; confira os processos na placa depois de reconectar. Para desligar a economia de energia do Wi-Fi da Pi sem trocar de rede ou interromper a conexão, consulte [Estabilidade do Wi-Fi](PI3_WIFI_ARENA.md#estabilidade-do-wi-fi).
 

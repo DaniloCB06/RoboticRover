@@ -117,7 +117,7 @@ class RoverMqtt(RoverNavigation):
             return self.motors.snapshot()
         return {'backend': 'simulation', 'protocol': 'RR2' if self.motion_config.firmware=='integrated' else 'RR1',
                 'max_pwm': self.motion_config.pwm, 'pwm_full_scale': 255,
-                'ramp_pwm_per_sec': self.motion_config.ramp_pwm_per_sec,
+                'ramp_pwm_per_sec': 0, 'drive_mode': 'direct_pwm',
                 'servo_max_deg_per_sec': self.motion_config.servo_deg_per_sec, 'applied_pwm': None, 'encoders': None,
                 'servos': {str(i): {'commanded_deg': angle, 'target_deg': angle, 'measured_deg': None,
                                     'limits_deg': list(self.motion_config.servo_limits[i-1])}

@@ -167,6 +167,7 @@ print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "m
                   "station_clock": bool(getattr(__import__('roboticrover_pi3.station_clock',fromlist=['supports_raw_clock']),'supports_raw_clock',False)) if importlib.util.find_spec('roboticrover_pi3.station_clock') is not None else False,
                   "servo_reference_memory": importlib.util.find_spec('roboticrover_pi3.servo_memory') is not None,
                   "full_pwm_controls": getattr(__import__('roboticrover_pi3.motors',fromlist=['PWM_FULL_SCALE']),'PWM_FULL_SCALE',0) == 255,
+                  "direct_pwm_controls": getattr(__import__('roboticrover_pi3.motors',fromlist=['DIRECT_PWM_CONTROL']),'DIRECT_PWM_CONTROL',False),
                   "serial_available": importlib.util.find_spec('serial') is not None,
                   "serial_ports": [str(p) for p in Path('/dev/serial/by-id').glob('*')],
                   "requested_serial_exists": len(__import__('sys').argv)>2 and Path(__import__('sys').argv[2]).exists(),
@@ -344,6 +345,8 @@ class Launcher:
             raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta a memória de referências de Punho/Garra.')
         if not info.get('full_pwm_controls'):
             raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta o controle dos sliders na escala PWM 0–255.')
+        if not info.get('direct_pwm_controls'):
+            raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta o PWM direto e a correção dos sentidos.')
         if self.args.motor_backend == 'serial':
             if not info.get('serial_available'):
                 raise RuntimeError('Instale pyserial na venv da Pi antes de usar o backend serial.')
@@ -525,8 +528,10 @@ class Launcher:
             process.stdout.close(); process.stderr.close()
 
     def start_remote(self, commands, environment):
-        environment = dict(environment, **self.synchronize_clock())
-        self.remote_environment = environment
+        # Preserve the launch configuration even if the first clock exchange fails.
+        # Clock references belong only to this attempt and must be refreshed on recovery.
+        self.remote_environment = dict(environment)
+        environment = dict(self.remote_environment, **self.synchronize_clock())
         self.remote_ready.clear()
         self.remote_stopped.clear()
         self.messages.clear()
@@ -764,11 +769,14 @@ def main():
     parser.add_argument("--serial-port", default="auto", help="auto escolhe um único Mega USB; ou /dev/serial/by-id/...")
     parser.add_argument("--motor-pwm", type=int, default=255, help="Limite da saída PWM (1..255; padrão 255), sem reescalar os sliders")
     parser.add_argument('--motor-firmware', choices=('integrated','traction'), default='integrated', help='integrated=RR2 com servos; traction=rover_manual RR1')
-    parser.add_argument('--motor-ramp', type=int, default=120, help='Rampa de aceleração em PWM/s (10..600)')
-    parser.add_argument("--invert-left", action="store_true", help="Inverte o sentido do motor esquerdo")
-    parser.add_argument("--invert-right", action="store_true", help="Inverte o sentido do motor direito")
+    parser.add_argument('--motor-ramp', type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--invert-left", action="store_true", help="Inverte a roda esquerda em relação à montagem padrão corrigida")
+    parser.add_argument("--invert-right", action="store_true", help="Inverte a roda direita em relação à montagem padrão corrigida")
     parser.add_argument("--dry-run", action="store_true", help="Exibe o plano sem iniciar processos ou SSH")
     args = parser.parse_args()
+    if args.motor_ramp:
+        print('PWM direto: --motor-ramp é legado e não aplica aceleração.', flush=True)
+        args.motor_ramp = 0
     if not re.fullmatch(r"[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+", args.pi):
         parser.error("Use --pi usuario@IP ou usuario@hostname")
     if not args.pi_dir.startswith("/") or any(char in args.pi_dir for char in "\n\r\0"):

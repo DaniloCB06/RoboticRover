@@ -15,6 +15,8 @@ from .servo_memory import ServoReferenceMemory
 
 MAX_FRAME = 128
 PWM_FULL_SCALE = 255
+DIRECT_PWM_CONTROL = True
+DRIVE_POLARITY = -1  # Current Rover wiring: negative electrical PWM moves forward.
 OPCODES = {"HELLO": 1, "ARM": 2, "WHEELS": 3, "STOP": 4, "DISARM": 5,
            "CAPS": 6, "SERVO": 7, "STATE": 8, "SRATE": 9, "RAMP": 10, "SINIT": 11}
 
@@ -42,7 +44,7 @@ class MotorConfig:
     invert_left: bool = False
     invert_right: bool = False
     firmware: str = "integrated"
-    ramp_pwm_per_sec: int = 120
+    ramp_pwm_per_sec: int = 0  # Deprecated configuration; wheel PWM is always direct.
     servo_deg_per_sec: int = 90
     servo_limits: tuple = ((0, 180), (0, 180), (0, 300), (0, 300))
 
@@ -53,8 +55,8 @@ class MotorConfig:
             raise ValueError("MOTOR_SERIAL_PORT deve ser auto ou a porta /dev/ do Mega")
         if self.firmware not in ("integrated", "traction"):
             raise ValueError("MOTOR_FIRMWARE deve ser integrated (RR2) ou traction (RR1)")
-        if not 10 <= self.ramp_pwm_per_sec <= 600 or not 1 <= self.servo_deg_per_sec <= 90:
-            raise ValueError("Rampa deve ser 10..600 PWM/s; velocidade dos servos 1..90 graus/s")
+        if not 0 <= self.ramp_pwm_per_sec <= 600 or not 1 <= self.servo_deg_per_sec <= 90:
+            raise ValueError("Parâmetro legado de rampa deve ser 0..600; velocidade dos servos 1..90 graus/s")
         if len(self.servo_limits) != 4:
             raise ValueError("SERVO_LIMITS_DEG deve conter quatro pares de limites")
         for limits, maximum in zip(self.servo_limits, (180, 180, 300, 300)):
@@ -74,7 +76,7 @@ class MotorConfig:
                    int(os.getenv("MOTOR_PWM", str(PWM_FULL_SCALE))), int(os.getenv("MOTOR_LEASE_MS", "300")),
                    float(os.getenv("MOTOR_ACK_TIMEOUT_SEC", ".15")), float(os.getenv("MOTOR_RESET_DELAY_SEC", "2")),
                    os.getenv("MOTOR_INVERT_LEFT", "0") == "1", os.getenv("MOTOR_INVERT_RIGHT", "0") == "1",
-                   os.getenv("MOTOR_FIRMWARE", "integrated"), int(os.getenv("MOTOR_RAMP_PWM_PER_SEC", "120")),
+                   os.getenv("MOTOR_FIRMWARE", "integrated"), int(os.getenv("MOTOR_RAMP_PWM_PER_SEC", "0")),
                    int(os.getenv("SERVO_MAX_DEG_PER_SEC", "90")),
                    tuple(tuple(v) for v in json.loads(os.getenv("SERVO_LIMITS_DEG", "[[0,180],[0,180],[0,300],[0,300]]"))))
 
@@ -143,7 +145,10 @@ class SerialMotors:
         return {'backend': 'serial', 'protocol': self.version, 'port': self.port,
                 'connected': self.serial is not None and not self.fault, 'fault': self.fault,
                 'max_pwm': self.config.pwm, 'pwm_full_scale': PWM_FULL_SCALE,
-                'firmware_pwm_max': self.firmware_pwm_max, 'ramp_pwm_per_sec': self.config.ramp_pwm_per_sec,
+                'firmware_pwm_max': self.firmware_pwm_max, 'ramp_pwm_per_sec': 0,
+                'drive_mode': 'direct_pwm',
+                'direction_signs': [DRIVE_POLARITY*(-1 if self.config.invert_left else 1),
+                                    DRIVE_POLARITY*(-1 if self.config.invert_right else 1)],
                 'servo_max_deg_per_sec': self.config.servo_deg_per_sec,
                 'target_pwm': [self.left, self.right], 'applied_pwm': self.feedback.get('PWM'),
                 'encoders': self.feedback.get('ENC'), 'servos': joints,
@@ -210,14 +215,10 @@ class SerialMotors:
             self.stop()
             if self.version == 'RR2':
                 reply = self._request('CAPS')
-                if reply[5] not in (2, 3):
-                    raise MotorError('Grave sketch_TodosServos com suporte RR2 no Mega')
-                self.firmware_pwm_max = 255 if reply[5] == 3 else 120
-                if self.config.pwm > self.firmware_pwm_max:
-                    raise MotorError('Regrave o Mega com sketch_TodosServos e rover_integrated.h atualizados: '
-                                     'o firmware instalado aceita somente PWM até 120; esta execução solicita até '
-                                     + str(self.config.pwm))
-                self._request('RAMP', self.config.ramp_pwm_per_sec)
+                if reply[5] != 4:
+                    raise MotorError('Atualize o Mega com sketch_TodosServos e rover_integrated.h: '
+                                     'é necessário RR2 com capacidades 4 para PWM direto, sem aceleração')
+                self.firmware_pwm_max = PWM_FULL_SCALE
                 self._refresh_servo_references()
             else:
                 self.firmware_pwm_max = 120
@@ -303,8 +304,8 @@ class SerialMotors:
 
     def set_wheels(self, left, right, duration_ms):
         limit = self.config.pwm
-        left = max(-limit, min(limit, int(left)))*(-1 if self.config.invert_left else 1)
-        right = max(-limit, min(limit, int(right)))*(-1 if self.config.invert_right else 1)
+        left = max(-limit, min(limit, int(left)))*DRIVE_POLARITY*(-1 if self.config.invert_left else 1)
+        right = max(-limit, min(limit, int(right)))*DRIVE_POLARITY*(-1 if self.config.invert_right else 1)
         self._drive_pwm(left, right, duration_ms)
 
     def _drive_pwm(self, left, right, duration_ms):
@@ -314,11 +315,11 @@ class SerialMotors:
         if not left and not right:
             self.stop()
             return
-        # Account for expiry even if the MQTT callback runs before the periodic tick.
-        if self.armed and self.deadline and self.deadline-self.clock()<=.04:
-            self.stop()
-        if self.version=='RR1' and (self.left*left<0 or self.right*right<0):
+        # A reversal pauses both sides; forward starts/changes have no acceleration ramp.
+        if self.left*left<0 or self.right*right<0:
             self.stop(); self.sleep(.05)
+        elif self.armed and self.deadline and self.deadline-self.clock()<=.04:
+            self.stop()
         for attempt in range(2):
             if expires-self.clock()<=.04:
                 self.stop()

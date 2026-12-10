@@ -60,14 +60,15 @@ inline float toward(float value, float goal, float step) {
 
 class Controller {
  public:
-  uint32_t session=0, sequence=0, lastMotion=0, lease=0, lastTick=0, zeroSince[2]={0,0};
+  uint32_t session=0, sequence=0, lastMotion=0, lease=0, lastTick=0;
   bool armed=false;
+  bool wheelPending=false;
+  uint32_t wheelChangeAt=0;
   float wheel[2]={0,0}; int target[2]={0,0};
   float angle[4]={-1,-1,-1,-1}, goal[4]={-1,-1,-1,-1};
   int servoRate[4]={360,360,360,360}; // tenths of a degree per second
   uint32_t feedbackAt[4]={0,0,0,0}; bool feedbackKnown[4]={false,false,false,false};
-  int ramp=120; // PWM units per second
-  void stop(uint32_t now=0) { zeroSince[0]=zeroSince[1]=now; armed=false; lease=0; wheel[0]=wheel[1]=0; target[0]=target[1]=0;
+  void stop(uint32_t now=0) { wheelChangeAt=now; armed=false; lease=0; wheelPending=false; wheel[0]=wheel[1]=0; target[0]=target[1]=0;
     for (uint8_t i=0;i<4;++i) goal[i]=angle[i]; }
   void feedback(uint8_t joint, int value, uint32_t now) {
     feedbackAt[joint]=now; feedbackKnown[joint]=true;
@@ -75,17 +76,14 @@ class Controller {
   }
   bool tick(uint32_t now) {
     if (lease && (uint32_t)(now-lastMotion)>=lease) { stop(now); lastTick=now; return true; }
+    bool wheelsChanged=false;
+    if (wheelPending && (uint32_t)(now-wheelChangeAt)>=50) {
+      wheel[0]=target[0]; wheel[1]=target[1]; wheelPending=false; wheelsChanged=true;
+    }
     uint32_t elapsed=now-lastTick;
-    if (elapsed<20) return false;
+    if (elapsed<20) return wheelsChanged;
     lastTick=now;
     float dt=(elapsed>50 ? 50 : elapsed)/1000.0f; // never catch up with a large jump
-    for (uint8_t i=0;i<2;++i) {
-      float wanted=target[i];
-      if (wheel[i]*wanted<0) wanted=0;
-      if (wheel[i]==0 && wanted!=0 && (uint32_t)(now-zeroSince[i])<50) continue;
-      float before=wheel[i]; wheel[i]=toward(wheel[i],wanted,ramp*dt);
-      if (before!=0 && wheel[i]==0) zeroSince[i]=now;
-    }
     if (lease) for (uint8_t i=0;i<4;++i) if (angle[i]>=0) angle[i]=toward(angle[i],goal[i],servoRate[i]*dt);
     return true;
   }
@@ -101,15 +99,22 @@ class Controller {
       sequence=f.sequence;
       if (!strcmp(f.op,"ARM") && !f.a && !f.b && !f.ttl) { stop(now); armed=true; reply.a=2; }
       else if (!strcmp(f.op,"WHEELS") && armed && f.a>=-MAX_PWM && f.a<=MAX_PWM && f.b>=-MAX_PWM && f.b<=MAX_PWM && f.ttl>0) {
+        // Both references change in the same update, with no acceleration ramp.
+        // Only direction reversal keeps a short zero-output interval.
+        bool reversing=wheel[0]*f.a<0 || wheel[1]*f.b<0;
+        if (reversing) {
+          wheel[0]=wheel[1]=0; wheelChangeAt=now; wheelPending=true;
+        }
         target[0]=f.a; target[1]=f.b; lastMotion=now; lease=f.ttl; reply.a=3;
+        if (!f.a && !f.b) { wheel[0]=wheel[1]=0; wheelPending=false; }
+        else if (!wheelPending) { wheel[0]=target[0]; wheel[1]=target[1]; }
       } else if (stopping) reply.a=!strcmp(f.op,"STOP") ? 4 : 5;
-      // Capability revision 3 advertises full-range PWM; revision 2 was limited to 120.
-      else if (!strcmp(f.op,"CAPS") && !f.a && !f.b && !f.ttl) { reply.a=6; reply.ttl=3; }
+      // Revision 4: full-range PWM applied directly to both wheels, without a ramp.
+      else if (!strcmp(f.op,"CAPS") && !f.a && !f.b && !f.ttl) { reply.a=6; reply.ttl=4; }
       else if (!strcmp(f.op,"STATE") && !f.a && !f.b && !f.ttl) reply.a=8;
       else if (!strcmp(f.op,"SRATE") && f.a>=1 && f.a<=4 && f.b>=1 && f.b<=900 && !f.ttl) {
         servoRate[f.a-1]=f.b; reply.a=9;
-      } else if (!strcmp(f.op,"RAMP") && f.a>=10 && f.a<=600 && !f.b && !f.ttl) { ramp=f.a; reply.a=10; }
-      else if ((!strcmp(f.op,"SERVO") || !strcmp(f.op,"SINIT")) && f.a>=1 && f.a<=4 && f.b>=0 && f.b<=MAX_ANGLE[f.a-1] && !armed && wheel[0]==0 && wheel[1]==0) {
+      } else if ((!strcmp(f.op,"SERVO") || !strcmp(f.op,"SINIT")) && f.a>=1 && f.a<=4 && f.b>=0 && f.b<=MAX_ANGLE[f.a-1] && !armed && wheel[0]==0 && wheel[1]==0) {
         uint8_t j=f.a-1;
         if (!strcmp(f.op,"SINIT") && j<2 && angle[j]<0 && !f.ttl) {
           stop(now); angle[j]=goal[j]=f.b; reply.a=11;

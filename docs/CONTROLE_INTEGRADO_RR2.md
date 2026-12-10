@@ -13,7 +13,7 @@ de 8 bits: **0% = PWM 0**, **40% = PWM 102**, **50% = PWM 128** e
 **100% = PWM 255**. O arredondamento é feito para o inteiro mais próximo,
 com meio ponto afastado de zero. O slider linear controla avanço/ré; o angular
 controla os giros. A interface mostra percentual e PWM selecionado em tempo real,
-além dos alvos E/D e do PWM retornado pelo firmware durante a rampa.
+além dos alvos E/D e do PWM retornado pelo firmware.
 
 O limite de saída padrão é `MOTOR_PWM=255`. Um `--motor-pwm` menor limita
 explicitamente a saída sem reescalar os sliders; a dashboard informa esse limite.
@@ -21,13 +21,22 @@ Por exemplo, selecionar 100% com `--motor-pwm 80` solicita a escala 255, mas a
 saída fica limitada a 80. Remova o parâmetro antigo ou use `--motor-pwm 255`
 para aproveitar a faixa completa.
 
-A referência começa em zero e varia até **120 unidades PWM por segundo**, com
-atualização local a cada 20 ms. Assim, zero → PWM 102 leva aproximadamente
-850 ms e zero → PWM 255 leva 2,125 s, desde que o operador mantenha o movimento.
-As curvas combinam os
-percentuais linear e angular. Uma inversão desacelera até zero e aguarda pelo
-menos 50 ms antes de acelerar no outro sentido. STOP, desconexão e expiração
-da referência zeram a tração imediatamente, sem rampa de parada.
+O PWM das rodas é **direto, sem rampa de aceleração**. Os dois valores são
+recebidos no mesmo quadro `WHEELS` e aplicados na mesma atualização do Mega.
+Em avanço/ré, selecionar PWM 90 solicita magnitude 90 nos dois lados de uma vez;
+nas curvas as magnitudes podem diferir. Isso sincroniza a atualização das
+referências, não a velocidade física das rodas, que continua sem PID.
+
+Uma inversão em movimento zera os dois motores e aguarda 50 ms antes de aplicar
+o novo par. O firmware também mantém essa pausa para inversões recebidas
+diretamente. STOP, desconexão e expiração zeram a tração e cancelam pares pendentes.
+Os servos continuam usando sua própria velocidade angular configurável.
+
+Os sentidos foram corrigidos na saída comum da Pi para a montagem atual:
+frente/ré e esquerda/direita passam a corresponder aos botões, às setas e ao
+WASD. A montagem usa polaridade elétrica padrão negativa nos dois lados para
+avançar. `--invert-left` e `--invert-right` permitem inverter uma roda em relação
+a esse padrão, caso a montagem física seja alterada.
 
 Os encoders retornam **contagens relativas**. Não foi implementado movimento
 de exatamente 30°, distância em centímetros ou velocidade em RPM: isso exige
@@ -145,9 +154,9 @@ O handshake de versão rejeita firmware RR1/legado em modo integrado.
 
 **Para PWM completo, regrave o Mega** com `sketch_TodosServos.ino` e
 `rover_integrated.h` da mesma pasta. O protocolo continua RR2; a resposta `CAPS`
-agora anuncia revisão de capacidades 3, com limite 255. A revisão 2 é reconhecida
-como limitada a 120: uma configuração acima desse limite é rejeitada antes de
-armar os motores, com instrução de atualização. A ArbotiX não precisa ser regravada.
+agora anuncia revisão de capacidades **4**, com limite 255 e PWM direto. As
+revisões anteriores são recusadas pelo cliente atualizado antes de armar os
+motores, com instrução de regravação. A ArbotiX não precisa ser regravada.
 
 Configurações adicionais no `.env` da estação, transmitidas à Pi pelo iniciador:
 
@@ -157,7 +166,7 @@ Configurações adicionais no `.env` da estação, transmitidas à Pi pelo inici
 | `SERVO_MAX_DEG_PER_SEC` | `90` | Limite da velocidade da referência, 1..90°/s |
 | `SERVO_LIMITS_DEG` | `[[0,180],[0,180],[0,300],[0,300]]` | Limites por S1..S4, a reduzir após calibração mecânica |
 | `MOTOR_LEASE_MS` | `300` | Validade local; o iniciador usa 300 ms |
-| `MOTOR_RAMP_PWM_PER_SEC` | `120` | Rampa do RR2; o iniciador usa `--motor-ramp` |
+| `MOTOR_RAMP_PWM_PER_SEC` | `0` | Parâmetro legado, sem efeito; o controle das rodas é direto |
 
 ## Mensagens e watchdog
 
@@ -175,13 +184,13 @@ Os envelopes MQTT recebem `command_id`, `timestamp` e `expires_at` na estação.
 No modo competição, permanecem nos tópicos privados da própria equipe.
 
 O quadro USB é `RR2|sessão|sequência|operação|a|b|ttl|CRC\n`.
-`HELLO`, `CAPS`, `ARM`, `WHEELS`, `DISARM`, `SERVO`, `SINIT`, `SRATE`, `RAMP`
+`HELLO`, `CAPS`, `ARM`, `WHEELS`, `DISARM`, `SERVO`, `SINIT`, `SRATE`
 e `STATE` têm ACK correlacionado. `ENC`, `PWM`, `ANGLE` e `AXPOS` retornam
 telemetria. Números de encoder usam 32 bits; ângulos usam décimos de grau.
 
 O Mega recebe somente o último alvo, sem fila de movimentos. Expirar a validade
 de até 500 ms zera rodas e congela referências do braço, independentemente da
-Pi ou da rede. Consultas de telemetria e configurações de rampa não renovam
+Pi ou da rede. Consultas de telemetria e configuração da velocidade dos servos não renovam
 movimentos. O cliente usa 300 ms e a dashboard renova enquanto o operador segura.
 CRC inválido, frame excessivo ou comando rejeitado desarmam a atuação.
 

@@ -1,7 +1,7 @@
 # Arduino — Firmwares de Controle e Comunicação
 
 **Atualização do controle integrado:** `sketch_TodosServos` agora utiliza RR2,
-rampa de PWM e watchdog. Os comandos M1/M2/S1/S2 descritos abaixo registram a
+PWM direto nas rodas e watchdog. Os comandos M1/M2/S1/S2 descritos abaixo registram a
 interface de bancada anterior. Para o sketch atual e a comunicação com a Pi,
 consulte [Controle integrado RR2](../../docs/CONTROLE_INTEGRADO_RR2.md).
 

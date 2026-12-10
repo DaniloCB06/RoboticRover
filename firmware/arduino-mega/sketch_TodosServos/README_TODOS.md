@@ -1,9 +1,11 @@
 # Firmware integrado do Mega — RR2
 
 Este sketch agora usa RR2 para comunicação com a dashboard e a Raspberry Pi,
-com rampa de PWM, watchdog, encoders e controle individual dos quatro servos.
-As rodas aceitam PWM de -255 a +255; `CAPS` anuncia revisão de capacidades 3.
-Regrave o Mega para usar 100% = PWM 255 com o cliente Python atualizado.
+com PWM direto, watchdog, encoders e controle individual dos quatro servos.
+As rodas aceitam PWM de -255 a +255; `CAPS` anuncia revisão de capacidades 4.
+Os dois valores de rodas mudam na mesma atualização, sem rampa de aceleração.
+Inversões em movimento mantêm uma pausa de 50 ms com os dois motores zerados.
+Regrave o Mega e atualize a Pi para usar esse controle com sentidos corrigidos.
 Os comandos de bancada M1/M2/S1/S2 não são aceitos por este firmware.
 
 O arquivo `rover_integrated.h` deve permanecer na mesma pasta do `.ino`.
