@@ -166,6 +166,7 @@ print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "m
                   "integrated_controls": integrated_controls,
                   "station_clock": bool(getattr(__import__('roboticrover_pi3.station_clock',fromlist=['supports_raw_clock']),'supports_raw_clock',False)) if importlib.util.find_spec('roboticrover_pi3.station_clock') is not None else False,
                   "servo_reference_memory": importlib.util.find_spec('roboticrover_pi3.servo_memory') is not None,
+                  "full_pwm_controls": getattr(__import__('roboticrover_pi3.motors',fromlist=['PWM_FULL_SCALE']),'PWM_FULL_SCALE',0) == 255,
                   "serial_available": importlib.util.find_spec('serial') is not None,
                   "serial_ports": [str(p) for p in Path('/dev/serial/by-id').glob('*')],
                   "requested_serial_exists": len(__import__('sys').argv)>2 and Path(__import__('sys').argv[2]).exists(),
@@ -174,9 +175,28 @@ print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "m
 '''
 
 
-def choose_mode(value=None):
-    if value is not None:
+def choose_mode(value=None, *, dry_run=False):
+    if value in ('1', '2', '3', '4'):
         return int(value)
+    if value != 'menu':
+        if dry_run:
+            print('Plano automático: exemplo local; na execução real o servidor será detectado sem menu.', flush=True)
+            return 1
+        from roboticrover_pi3.competition import Arena
+        try:
+            arena = Arena.from_env()
+        except (ValueError, TypeError):
+            print('Servidor do professor não configurado; modo local automático.', flush=True)
+            return 1
+        try:
+            for port in (arena.port, 8889):
+                with socket.create_connection((arena.host, port), timeout=1.5):
+                    pass
+        except OSError:
+            print('Servidor do professor indisponível; modo local automático.', flush=True)
+            return 1
+        print('Servidor do professor acessível; modo competição automático.', flush=True)
+        return 2
     print("1 = servidor do professor não é alcançável (comunicação local)")
     print("2 = servidor do professor é alcançável (modo competição)")
     print("3 = conectar somente o Wi-Fi da Pi à LabIoT")
@@ -322,6 +342,8 @@ class Launcher:
             raise RuntimeError('Atualize os módulos da Pi: falta a referência de tempo sincronizada com a estação.')
         if not info.get('servo_reference_memory'):
             raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta a memória de referências de Punho/Garra.')
+        if not info.get('full_pwm_controls'):
+            raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta o controle dos sliders na escala PWM 0–255.')
         if self.args.motor_backend == 'serial':
             if not info.get('serial_available'):
                 raise RuntimeError('Instale pyserial na venv da Pi antes de usar o backend serial.')
@@ -347,7 +369,16 @@ class Launcher:
                                 self.config["COMPETITION_HOST"], self.config["COMPETITION_MQTT_PORT"]])
             result = subprocess.run(self.ssh() + [check], input="", capture_output=True, text=True, timeout=10)
             if result.returncode:
-                raise RuntimeError("A Pi não alcança o broker do professor. Verifique a rede ou use o modo 1.")
+                if self.args.mode in (None, 'auto') and self.remote_environment is None:
+                    print('A Pi não alcança o professor; iniciando em modo local automático.', flush=True)
+                    forward = self.ssh('-O', 'forward', '-R', '127.0.0.1:18883:127.0.0.1:1883')
+                    result = subprocess.run(forward, stdin=subprocess.DEVNULL,
+                                            capture_output=True, text=True, timeout=10)
+                    if result.returncode:
+                        raise RuntimeError('Não foi possível abrir o túnel MQTT local: '+result.stderr.strip())
+                    self.mode = 1
+                else:
+                    raise RuntimeError("A Pi não alcança o broker do professor. Verifique a rede ou use o modo 1.")
         print(f"IP do Mac para o vídeo: {mac_ip}; IP da Pi: {info['connection'][2]}", flush=True)
         return mac_ip
 
@@ -721,17 +752,17 @@ def main():
 
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("1", "2", "3", "4"),
-                        help="Pula o menu: 1 local, 2 professor, 3 Wi-Fi LabIoT, 4 Wi-Fi ARENA-5G")
+    parser.add_argument("--mode", choices=("auto", "menu", "1", "2", "3", "4"), default='auto',
+                        help="auto detecta professor/local (padrão); menu pergunta; 1 local; 2 professor; 3/4 somente Wi-Fi")
     parser.add_argument("--pi", default=os.getenv("ROVER_SSH", "puc@puc.local"))
     parser.add_argument("--pi-dir", default="/home/puc/RoboticRover")
     parser.add_argument("--mac-ip", help="IPv4 do Mac; por padrão é obtido da sessão SSH")
     parser.add_argument('--camera-fps', type=int, choices=(15, 30), default=15,
                         help='FPS da câmera do Rover: 15 para estabilidade ou 30 para maior fluidez')
-    parser.add_argument("--motor-backend", choices=("simulation", "serial"), default="simulation",
-                        help="Tração: simulation (padrão) ou serial (somente após preparar Mega/fiação)")
+    parser.add_argument("--motor-backend", choices=("simulation", "serial"), default="serial",
+                        help="serial controla motores e servos (padrão); simulation desativa a atuação física")
     parser.add_argument("--serial-port", default="auto", help="auto escolhe um único Mega USB; ou /dev/serial/by-id/...")
-    parser.add_argument("--motor-pwm", type=int, default=80, help="PWM de bancada (1..120)")
+    parser.add_argument("--motor-pwm", type=int, default=255, help="Limite da saída PWM (1..255; padrão 255), sem reescalar os sliders")
     parser.add_argument('--motor-firmware', choices=('integrated','traction'), default='integrated', help='integrated=RR2 com servos; traction=rover_manual RR1')
     parser.add_argument('--motor-ramp', type=int, default=120, help='Rampa de aceleração em PWM/s (10..600)')
     parser.add_argument("--invert-left", action="store_true", help="Inverte o sentido do motor esquerdo")
@@ -742,7 +773,7 @@ def main():
         parser.error("Use --pi usuario@IP ou usuario@hostname")
     if not args.pi_dir.startswith("/") or any(char in args.pi_dir for char in "\n\r\0"):
         parser.error("--pi-dir deve ser um caminho absoluto válido")
-    mode = choose_mode(args.mode)
+    mode = choose_mode(args.mode, dry_run=args.dry_run)
     if mode in (3, 4):
         select_wifi_only(args, mode)
         return
@@ -754,9 +785,13 @@ def main():
                     servo_limits=tuple(tuple(v) for v in json.loads(os.getenv('SERVO_LIMITS_DEG','[[0,180],[0,180],[0,300],[0,300]]'))))
     except (ValueError,TypeError) as exc:
         parser.error(str(exc))
-    arena = (Arena.from_env() if mode == 2 else
-             Arena(os.getenv("COMPETITION_HOST") or "127.0.0.1", os.getenv("COMPETITION_TEAM") or "rover04",
-                   os.getenv("COMPETITION_PASSWORD") or secrets.token_urlsafe(24)))
+    if mode == 2:
+        arena = Arena.from_env()
+    else:
+        team = os.getenv('COMPETITION_TEAM', 'rover04')
+        if not re.fullmatch(r'rover[0-9]{2}', team):
+            team = 'rover04'
+        arena = Arena('127.0.0.1', team, os.getenv('COMPETITION_PASSWORD') or secrets.token_urlsafe(24))
     config = {"COMPETITION_HOST": arena.host, "COMPETITION_TEAM": arena.team,
               "COMPETITION_PASSWORD": arena.password, "COMPETITION_MQTT_PORT": str(arena.port)}
     if args.dry_run:
@@ -787,8 +822,14 @@ def main():
                            (8890, socket.SOCK_STREAM), (8891, socket.SOCK_STREAM), (8190, socket.SOCK_DGRAM)):
             port_free(port, kind)
         if mode == 2:
-            for port in (arena.port, 8889):
-                require_connection(arena.host, port)
+            try:
+                for port in (arena.port, 8889):
+                    require_connection(arena.host, port)
+            except RuntimeError:
+                if args.mode != 'auto':
+                    raise
+                print('Servidor deixou de responder; iniciando em modo local automático.', flush=True)
+                mode = 1
         launcher = Launcher(args, mode, config)
         stopping = threading.Event()
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -796,6 +837,7 @@ def main():
         try:
             launcher.connect()
             mac_ip = launcher.check_pi()
+            mode = launcher.mode
             if stopping.is_set():
                 return
             local, remote = build_commands(mode, mac_ip, args.pi_dir, config, args.camera_fps)
@@ -814,7 +856,7 @@ def main():
             remote_environment = dict(config, MQTT_HOST="127.0.0.1", MQTT_PORT="18883", MQTT_CLIENT_ID="roboticrover-pi3",
                                       MQTT_USER="", MQTT_USERNAME="", MQTT_PASSWORD="", ENABLE_MOCK_TELEMETRY="false",
                                       COMPETITION_MOCK_BATTERY="0", COMPETITION_TELEMETRY_DIR=".runtime/competition")
-            # Nunca herda um backend físico antigo do .env remoto sem opt-in na CLI.
+            # A CLI escolhe o backend; o padrão operacional é serial, sem herdar um .env remoto antigo.
             remote_environment.update(MOTOR_BACKEND=args.motor_backend, MOTOR_SERIAL_PORT=args.serial_port,
                                       MOTOR_PWM=str(args.motor_pwm), MOTOR_LEASE_MS="300",
                                       MOTOR_FIRMWARE=args.motor_firmware, MOTOR_RAMP_PWM_PER_SEC=str(args.motor_ramp),
@@ -831,6 +873,7 @@ def main():
                 if not launcher.recover_remote(stopping):
                     return
             print("\nServiços iniciados. Dashboard: http://127.0.0.1:1880/dashboard", flush=True)
+            print(f"Controle: {args.motor_backend}; firmware {args.motor_firmware}; PWM máximo {args.motor_pwm}; porta {args.serial_port}.", flush=True)
             print(f"Vídeo local: http://127.0.0.1:8890/rover/{arena.team}", flush=True)
             print("Câmeras automáticas na dashboard: Rover" + (" e Arena." if mode == 2 else "; Arena disponível no modo 2."), flush=True)
             print("YOLO na estação: identificação automática ao entrar no MANUAL; última peça salva para publicação.", flush=True)

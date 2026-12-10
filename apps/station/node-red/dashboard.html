@@ -238,9 +238,9 @@
         </nav>
         <section class="speed-panel" aria-labelledby="speedTitle">
           <div class="speed-heading"><strong id="speedTitle">Velocidade · <span id="speedTarget">Rover</span></strong><button class="quiet-button" id="missionSettingsButton" type="button" title="Configurar peça desejada e AprilTags">Busca ⚙</button></div>
-          <label class="speed-field" for="linearSpeed"><span>Linear</span><output id="linearSpeedValue" for="linearSpeed">40%</output><input id="linearSpeed" type="range" min="0" max="100" step="1" value="40" aria-describedby="speedHint"></label>
-          <label class="speed-field" for="angularSpeed"><span>Angular</span><output id="angularSpeedValue" for="angularSpeed">40%</output><input id="angularSpeed" type="range" min="0" max="100" step="1" value="40" aria-describedby="speedHint"></label>
-          <div class="speed-scale" aria-hidden="true"><span>0%</span><span>100%</span></div>
+          <label class="speed-field" for="linearSpeed"><span>Linear</span><output id="linearSpeedValue" for="linearSpeed">40% · PWM 102</output><input id="linearSpeed" type="range" min="0" max="100" step="1" value="40" aria-describedby="speedHint"></label>
+          <label class="speed-field" for="angularSpeed"><span>Angular</span><output id="angularSpeedValue" for="angularSpeed">40% · PWM 102</output><input id="angularSpeed" type="range" min="0" max="100" step="1" value="40" aria-describedby="speedHint"></label>
+          <div class="speed-scale" aria-hidden="true"><span id="speedScaleMin">0% · PWM 0</span><span id="speedScaleMax">100% · PWM 255</span></div>
           <p class="speed-hint" id="speedHint">Linear: avanço e ré · angular: giros.</p><p class="hardware-readout" id="hardwareReadout">Aguardando comunicação com o Rover.</p>
         </section>
         <div class="control-pad" id="controlPad" data-locked="true" data-target="rover" aria-label="Controle manual bloqueado">
@@ -395,12 +395,16 @@
       const speeds=speedProfiles[state.target],arm=state.target==='manipulator';
       $('speedTarget').textContent=arm?'Braço':'Rover';
       for(const [prefix,key] of [['linear','linear_speed_pct'],['angular','angular_speed_pct']]){
-        $(prefix+'Speed').value=speeds[key];$(prefix+'SpeedValue').textContent=speeds[key]+'%';
-        $(prefix+'Speed').setAttribute('aria-valuetext',speeds[key]+'%');
+        const text=speeds[key]+'%'+(arm?'':' · PWM '+Math.round(255*speeds[key]/100));
+        $(prefix+'Speed').value=speeds[key];$(prefix+'SpeedValue').textContent=text;
+        $(prefix+'Speed').setAttribute('aria-valuetext',text);
         $(prefix+'Speed').setAttribute('aria-label','Velocidade '+prefix+' do '+(arm?'braço':'Rover'));
       }
       $('linearSpeed').closest('label').hidden=arm;
-      $('speedHint').textContent=arm?'Angular: velocidade da junta selecionada, em % do limite de graus/s.':'Potência em % do limite PWM · aceleração gradual · segure para manter movimento.';
+      $('speedScaleMin').textContent=arm?'0%':'0% · PWM 0';
+      $('speedScaleMax').textContent=arm?'100%':'100% · PWM 255';
+      const cap=state.hardware?.max_pwm??255;
+      $('speedHint').textContent=arm?'Angular: velocidade da junta selecionada, em % do limite de graus/s.':'Linear: avanço/ré · angular: giros · aceleração gradual.'+(cap<255?' Saída limitada a PWM '+cap+' pela configuração.':'');
     }
     function movementAtZero(action,target){
       const speeds=speedProfiles[target];
@@ -410,7 +414,7 @@
     }
     for(const [prefix,key] of [['linear','linear_speed_pct'],['angular','angular_speed_pct']]){
       $(prefix+'Speed').addEventListener('input',()=>{
-        speedProfiles[state.target][key]=Number($(prefix+'Speed').value);updateSpeeds();
+        speedProfiles[state.target][key]=Number($(prefix+'Speed').value);updateSpeeds();updateHardwareControls();
         if(held&&movementAtZero(held.action,state.target))stop(false);
       });
     }
@@ -506,8 +510,8 @@
       $('servoReadout').textContent=(h?.backend==='simulation'?'Simulação · ':'')+'Referência: '+fmt(info?.commanded_deg)+' · alvo: '+fmt(info?.target_deg)+' · medida: '+fmt(info?.measured_deg)+(joint<3?' · salva: '+fmt(info?.saved_deg)+' (sem leitura de posição física)':feedbackFresh?'':' (aguardando retorno)');
       $('servoReferenceHint').textContent=joint>2?'Posição recebida automaticamente pela ArbotiX.':h?.servo_reference_memory_error?h.servo_reference_memory_error:!known&&available?'Referência salva: '+fmt(info.saved_deg)+'. O primeiro comando manual a recupera e pode movimentar o servo; confira a posição física.':info?.reference_source==='restored_estimate'?'Referência recuperada do histórico: posição estimada, sem leitura física.':known?'A referência permanece disponível para os próximos comandos ±5°.':'Sem referência salva. Aplicar o ângulo inicial pode movimentar o servo; confira a posição física.';
       if(!h)return;
-      const speeds=speedProfiles.rover,pwm=Math.round((h.max_pwm||80)*speeds.linear_speed_pct/100),requested=h.target_pwm,actual=h.applied_pwm,enc=h.encoders;
-      $('hardwareReadout').textContent=(h.backend==='simulation'?'Simulação · sem atuação USB':h.connected?'Mega '+h.protocol+' conectado':'Mega indisponível')+' · avanço: PWM '+pwm+' · rampa '+(h.ramp_pwm_per_sec||120)+' PWM/s'+(requested?' · PWM solicitado E/D: '+requested.join(' / '):'')+(actual?' · PWM no firmware E/D: '+actual.join(' / '):'')+(enc?' · encoders E/D: '+enc.join(' / '):'');
+      const speeds=speedProfiles.rover,pwm=Math.round(255*speeds.linear_speed_pct/100),requested=h.target_pwm,actual=h.applied_pwm,enc=h.encoders;
+      $('hardwareReadout').textContent=(h.backend==='simulation'?'Simulação · sem atuação USB':h.connected?'Mega '+h.protocol+' conectado':'Mega indisponível')+' · avanço selecionado: PWM '+pwm+' · limite '+(h.max_pwm??255)+' · rampa '+(h.ramp_pwm_per_sec||120)+' PWM/s'+(requested?' · PWM solicitado E/D: '+requested.join(' / '):'')+(actual?' · PWM no firmware E/D: '+actual.join(' / '):'')+(enc?' · encoders E/D: '+enc.join(' / '):'');
     }
     $('servoJoint').addEventListener('change',()=>{releaseHeld();servoAngleEdited=false;const joint=Number($('servoJoint').value),info=state.hardware?.servos?.[joint];$('servoAngle').value=servoReferenceAngle(info)??(joint<3?90:150);updateControls();});
     $('servoAngle').addEventListener('input',()=>{servoAngleEdited=true;});

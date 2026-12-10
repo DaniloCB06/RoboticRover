@@ -8,13 +8,23 @@ com protocolo **RR2**, USB a **115200 baud, 8N1** e CRC-16. O firmware antigo
 ## Potência, velocidade e ângulo
 
 Nas rodas, PWM é a referência aplicada à ponte H. Não é um ângulo, velocidade
-medida ou potência elétrica em watts. Com `MOTOR_PWM=80` e slider linear em
-40%, avançar solicita **PWM 32** nos dois motores. 30% solicita PWM 24.
-Os percentuais usam o limite configurado, não o máximo nominal 255 do Arduino.
+medida ou potência elétrica em watts. Os sliders do Rover usam a escala completa
+de 8 bits: **0% = PWM 0**, **40% = PWM 102**, **50% = PWM 128** e
+**100% = PWM 255**. O arredondamento é feito para o inteiro mais próximo,
+com meio ponto afastado de zero. O slider linear controla avanço/ré; o angular
+controla os giros. A interface mostra percentual e PWM selecionado em tempo real,
+além dos alvos E/D e do PWM retornado pelo firmware durante a rampa.
+
+O limite de saída padrão é `MOTOR_PWM=255`. Um `--motor-pwm` menor limita
+explicitamente a saída sem reescalar os sliders; a dashboard informa esse limite.
+Por exemplo, selecionar 100% com `--motor-pwm 80` solicita a escala 255, mas a
+saída fica limitada a 80. Remova o parâmetro antigo ou use `--motor-pwm 255`
+para aproveitar a faixa completa.
 
 A referência começa em zero e varia até **120 unidades PWM por segundo**, com
-atualização local a cada 20 ms. Assim, zero → PWM 32 leva aproximadamente
-267 ms, desde que o operador mantenha o movimento. As curvas combinam os
+atualização local a cada 20 ms. Assim, zero → PWM 102 leva aproximadamente
+850 ms e zero → PWM 255 leva 2,125 s, desde que o operador mantenha o movimento.
+As curvas combinam os
 percentuais linear e angular. Uma inversão desacelera até zero e aguarda pelo
 menos 50 ms antes de acelerar no outro sentido. STOP, desconexão e expiração
 da referência zeram a tração imediatamente, sem rampa de parada.
@@ -114,29 +124,36 @@ na ausência desse nome, exige uma única porta estável disponível. Se houver
 mais de uma candidata, informe o caminho explicitamente. Não seleciona uma
 porta arbitrária quando há ambiguidade.
 
-Sem Arduino conectado, inicie normalmente para usar simulação:
+Sem Arduino conectado, selecione explicitamente simulação:
+
+```bash
+.venv/bin/python inicia_comunicacao.py --motor-backend simulation
+```
+
+Depois de gravar o firmware, conectar a USB e conferir a montagem, basta iniciar
+a estação base. O padrão é serial, integrado RR2, porta automática, PWM máximo
+255 e escolha automática entre comunicação local e professor:
 
 ```bash
 .venv/bin/python inicia_comunicacao.py
 ```
 
-Depois de gravar o firmware, conectar a USB e conferir a montagem, habilite
-explicitamente o backend físico na estação base:
-
-```bash
-.venv/bin/python inicia_comunicacao.py --motor-backend serial \
-  --motor-firmware integrated --serial-port auto --motor-pwm 80 --motor-ramp 120
-```
-
 Não é necessário alterar `inicia_comunicacao.py` para informar a porta real:
 use `--serial-port /dev/serial/by-id/IDENTIFICADOR_REAL` quando ela existir.
-O padrão permanece simulação, mesmo com um `.env` antigo configurado para serial.
+Para desativar a atuação física, use `--motor-backend simulation`.
 O handshake de versão rejeita firmware RR1/legado em modo integrado.
+
+**Para PWM completo, regrave o Mega** com `sketch_TodosServos.ino` e
+`rover_integrated.h` da mesma pasta. O protocolo continua RR2; a resposta `CAPS`
+agora anuncia revisão de capacidades 3, com limite 255. A revisão 2 é reconhecida
+como limitada a 120: uma configuração acima desse limite é rejeitada antes de
+armar os motores, com instrução de atualização. A ArbotiX não precisa ser regravada.
 
 Configurações adicionais no `.env` da estação, transmitidas à Pi pelo iniciador:
 
 | Configuração | Padrão | Significado |
 | --- | --- | --- |
+| `MOTOR_PWM` | `255` | Limite explícito da saída, 1..255; o iniciador usa `--motor-pwm` |
 | `SERVO_MAX_DEG_PER_SEC` | `90` | Limite da velocidade da referência, 1..90°/s |
 | `SERVO_LIMITS_DEG` | `[[0,180],[0,180],[0,300],[0,300]]` | Limites por S1..S4, a reduzir após calibração mecânica |
 | `MOTOR_LEASE_MS` | `300` | Validade local; o iniciador usa 300 ms |
@@ -195,8 +212,17 @@ A compilação original não realizou upload nem acionou atuadores. Em
 dos servos do braço pela dashboard, com Mega e ArbotiX conectados à Pi.
 Não foram criados nem executados testes automatizados.
 
-A correção de sincronização e rearme foi instalada na Pi, com os seis arquivos
-da atualização conferidos por SHA-256. Esta correção não altera o firmware:
-não é necessário regravar o Mega nem a ArbotiX. A estação deve usar o iniciador
+Em 10/12/2026, o firmware de PWM 0–255 foi gravado no Mega pela USB da Pi,
+usando avrdude 8.0-arduino.1 sem instalação de pacotes do sistema. A ferramenta
+verificou os 19.140 bytes gravados, e a consulta do protocolo confirmou RR2,
+capacidades revisão 3 e tração desarmada. Foram enviados apenas comandos de
+identificação, desarme e consulta de capacidades; nenhum comando de movimento.
+O firmware anterior foi salvo em `.runtime/backups/mega-pwm255-*/before.hex`
+na Pi, com uma cópia e relatórios em `.runtime/mega-pi-upload/` na estação.
+
+A correção anterior de sincronização e rearme foi instalada na Pi, com os seis
+arquivos conferidos por SHA-256, sem exigir nova gravação das placas.
+A alteração posterior da escala PWM
+0–255 exige a nova gravação do Mega descrita acima. A estação deve usar o iniciador
 atualizado; uma instalação nova da Pi precisa também dos módulos atualizados
 de `apps/rover/roboticrover_pi3` e do contrato de mensagens.

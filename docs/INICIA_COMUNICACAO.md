@@ -6,7 +6,20 @@ Na raiz do projeto no Mac:
 .venv/bin/python inicia_comunicacao.py
 ```
 
-O menu solicita:
+Essa execução já habilita controle físico **serial**, firmware **integrado RR2**,
+porta USB **automática**, PWM máximo **255**, câmera do Rover, visão na estação
+e dashboard. Os sliders iniciam em 40%, correspondentes a PWM 102 no Rover.
+Os comandos de movimento continuam sendo enviados pelo operador na dashboard.
+
+O modo de rede é **automático**, sem menu: se o servidor configurado do professor
+responder nas portas MQTT e WHIP, usa competição; caso contrário, usa comunicação
+local. Se o Mac alcançar o professor mas a Pi não alcançar o broker, a inicialização
+automática também recua para local. Não muda o Wi-Fi das máquinas. A escolha vale
+pela execução; oscilações posteriores seguem a recuperação do modo já selecionado.
+
+Para escolher explicitamente, use `--mode 1` (local), `--mode 2` (professor),
+`--mode 3` (somente Wi-Fi LabIoT) ou `--mode 4` (somente Wi-Fi ARENA-5G).
+`--mode menu` abre o menu anterior:
 
 ```text
 1 = servidor do professor não é alcançável (comunicação local)
@@ -27,7 +40,7 @@ Por padrão, o script conecta a `puc@puc.local`, solicita a senha SSH no própri
 
 Se o usuário ou caminho do projeto na Pi forem diferentes, use `--pi usuario@IP` e `--pi-dir /caminho/absoluto/RoboticRover`. `--mac-ip` permite informar o IPv4 do Mac quando necessário.
 
-Por padrão, o iniciador força `MOTOR_BACKEND=simulation` na Pi, mesmo que o `.env` remoto contenha uma opção física antiga. Para o controle integrado com o Mega preparado, consulte [RR2](CONTROLE_INTEGRADO_RR2.md). Para o ensaio legado RR1, use `--motor-backend serial --motor-firmware traction --serial-port /dev/serial/by-id/IDENTIFICADOR_REAL` e, opcionalmente, `--motor-pwm 80`, `--invert-left` ou `--invert-right`. Isso vale nos modos 1 e 2. A instalação do extra `motor-control`, a escolha do firmware/pinagem e o roteiro estão em [CONTROLE_MANUAL_MOTORES.md](CONTROLE_MANUAL_MOTORES.md).
+O iniciador usa `MOTOR_BACKEND=serial` por padrão, independentemente de um `.env` remoto antigo. Sem Mega conectado, porta inequívoca ou firmware compatível, informa o erro; não troca silenciosamente para simulação. Para usar somente simulação, execute `.venv/bin/python inicia_comunicacao.py --motor-backend simulation`. Para o controle integrado com o Mega preparado, consulte [RR2](CONTROLE_INTEGRADO_RR2.md). O ensaio legado RR1 exige `--motor-firmware traction --motor-pwm 80`, pois continua limitado a PWM 120. As opções `--invert-left` e `--invert-right` ajustam o sentido das rodas. Isso vale nos modos local e competição.
 
 ## Processos iniciados
 
@@ -52,7 +65,7 @@ O botão **⤢** de cada câmera amplia a visão escolhida sobre toda a área es
 
 O cartão **Velocidade** tem dois sliders, **Linear** e **Angular**, de 0% a 100%, ambos com padrão **40%** ao abrir/recarregar a página. Ao alternar entre **Pilotar Rover** e **Controlar braço**, os sliders mostram os valores próprios daquele destino, preservados durante a sessão. Linear controla avanço/ré no Rover e subir/descer no braço; angular controla giros no Rover e movimentos laterais no braço. Os valores acompanham cada comando manual, inclusive os enviados por WASD/setas. Alterar um slider sozinho não inicia movimento. As próximas renovações de um movimento mantido usam os novos valores; uma referência final zero solicita parada. A seleção da peça e as tags permanecem acessíveis pelo botão **Busca ⚙**.
 
-Na tração USB, 100% corresponde a `MOTOR_PWM`, sem ampliar o limite configurado; o padrão 40% com `MOTOR_PWM=80` gera PWM 32 em avanço/recuo. No modo integrado RR2, o braço usa a velocidade angular da junta selecionada. S1/S2 exigem aplicação explícita da referência inicial e S3/S4 usam a posição retornada pela ArbotiX. O painel separa referência de posição medida; detalhes e porta USB em [Controle integrado RR2](CONTROLE_INTEGRADO_RR2.md). Atualize **todo `apps/rover/roboticrover_pi3/` na Pi** antes de usar esta dashboard: o iniciador verifica o suporte a velocidades e recusa o cliente antigo, que ignoraria os sliders. Detalhes em [CONTROLE_MANUAL_MOTORES.md](CONTROLE_MANUAL_MOTORES.md).
+Na tração USB, os sliders usam a escala PWM 0–255: 0% = 0, 40% = 102 e 100% = 255, com o valor visível ao lado de cada slider do Rover. O limite de saída padrão é 255. Um `--motor-pwm` menor limita a saída sem reescalar os sliders, e a interface informa esse limite. Regrave o Mega com o firmware integrado atualizado antes de usar a faixa completa; a versão anterior só aceita até 120. No modo integrado RR2, o braço usa a velocidade angular da junta selecionada. S1/S2 exigem aplicação explícita da referência inicial e S3/S4 usam a posição retornada pela ArbotiX. O painel separa referência de posição medida; detalhes e porta USB em [Controle integrado RR2](CONTROLE_INTEGRADO_RR2.md). Atualize **todo `apps/rover/roboticrover_pi3/` na Pi** antes de usar esta dashboard: o iniciador verifica o suporte a velocidades e recusa o cliente antigo, que ignoraria os sliders. Detalhes em [CONTROLE_MANUAL_MOTORES.md](CONTROLE_MANUAL_MOTORES.md).
 
 ## Missão, identificação manual e publicação
 

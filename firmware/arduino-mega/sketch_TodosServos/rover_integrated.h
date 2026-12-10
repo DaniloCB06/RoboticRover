@@ -7,7 +7,7 @@
 // RR2 retains RR1's CRC framing, with a distinct version for the integrated firmware.
 namespace integrated {
 const uint8_t MAX_FRAME = 128;
-const int MAX_PWM = 120;
+const int MAX_PWM = 255;
 const int MAX_ANGLE[4] = {1800, 1800, 3000, 3000}; // tenths of a degree
 struct Frame { uint32_t session, sequence; char op[9]; int32_t a, b, ttl; };
 inline uint16_t crc16(const char *data, size_t n) {
@@ -103,7 +103,8 @@ class Controller {
       else if (!strcmp(f.op,"WHEELS") && armed && f.a>=-MAX_PWM && f.a<=MAX_PWM && f.b>=-MAX_PWM && f.b<=MAX_PWM && f.ttl>0) {
         target[0]=f.a; target[1]=f.b; lastMotion=now; lease=f.ttl; reply.a=3;
       } else if (stopping) reply.a=!strcmp(f.op,"STOP") ? 4 : 5;
-      else if (!strcmp(f.op,"CAPS") && !f.a && !f.b && !f.ttl) { reply.a=6; reply.ttl=2; }
+      // Capability revision 3 advertises full-range PWM; revision 2 was limited to 120.
+      else if (!strcmp(f.op,"CAPS") && !f.a && !f.b && !f.ttl) { reply.a=6; reply.ttl=3; }
       else if (!strcmp(f.op,"STATE") && !f.a && !f.b && !f.ttl) reply.a=8;
       else if (!strcmp(f.op,"SRATE") && f.a>=1 && f.a<=4 && f.b>=1 && f.b<=900 && !f.ttl) {
         servoRate[f.a-1]=f.b; reply.a=9;

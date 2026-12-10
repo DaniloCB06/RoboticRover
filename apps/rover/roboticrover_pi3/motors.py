@@ -14,6 +14,7 @@ from .protocol import DEFAULT_SPEED_PCT, drive_vector
 from .servo_memory import ServoReferenceMemory
 
 MAX_FRAME = 128
+PWM_FULL_SCALE = 255
 OPCODES = {"HELLO": 1, "ARM": 2, "WHEELS": 3, "STOP": 4, "DISARM": 5,
            "CAPS": 6, "SERVO": 7, "STATE": 8, "SRATE": 9, "RAMP": 10, "SINIT": 11}
 
@@ -34,7 +35,7 @@ class WatchdogDisarmed(MotorError):
 class MotorConfig:
     backend: str = "simulation"
     port: str = "auto"
-    pwm: int = 80
+    pwm: int = PWM_FULL_SCALE
     lease_ms: int = 300
     ack_timeout: float = 0.15
     reset_delay: float = 2.0
@@ -60,8 +61,8 @@ class MotorConfig:
             if (len(limits) != 2 or any(type(v) is not int for v in limits)
                     or not 0 <= limits[0] < limits[1] <= maximum):
                 raise ValueError("Limites dos servos inválidos")
-        if not 1 <= self.pwm <= 120 or not 100 <= self.lease_ms <= 500:
-            raise ValueError("MOTOR_PWM deve ser 1..120 e MOTOR_LEASE_MS 100..500 (limites de bancada)")
+        if not 1 <= self.pwm <= PWM_FULL_SCALE or not 100 <= self.lease_ms <= 500:
+            raise ValueError("MOTOR_PWM deve ser 1..255 e MOTOR_LEASE_MS 100..500")
         if not math.isfinite(self.ack_timeout) or not 0.02 <= self.ack_timeout <= 0.5:
             raise ValueError("MOTOR_ACK_TIMEOUT_SEC deve ser 0.02..0.5")
         if not math.isfinite(self.reset_delay) or not 0 <= self.reset_delay <= 5:
@@ -70,7 +71,7 @@ class MotorConfig:
     @classmethod
     def from_env(cls):
         return cls(os.getenv("MOTOR_BACKEND", "simulation"), os.getenv("MOTOR_SERIAL_PORT", "auto"),
-                   int(os.getenv("MOTOR_PWM", "80")), int(os.getenv("MOTOR_LEASE_MS", "300")),
+                   int(os.getenv("MOTOR_PWM", str(PWM_FULL_SCALE))), int(os.getenv("MOTOR_LEASE_MS", "300")),
                    float(os.getenv("MOTOR_ACK_TIMEOUT_SEC", ".15")), float(os.getenv("MOTOR_RESET_DELAY_SEC", "2")),
                    os.getenv("MOTOR_INVERT_LEFT", "0") == "1", os.getenv("MOTOR_INVERT_RIGHT", "0") == "1",
                    os.getenv("MOTOR_FIRMWARE", "integrated"), int(os.getenv("MOTOR_RAMP_PWM_PER_SEC", "120")),
@@ -81,6 +82,12 @@ class MotorConfig:
 def frame(session, sequence, operation, a=0, b=0, ttl=0, *, version="RR1"):
     body = f"{version}|{session:08X}|{sequence}|{operation}|{a}|{b}|{ttl}".encode("ascii")
     return body + f"|{binascii.crc_hqx(body, 0xFFFF):04X}\n".encode("ascii")
+
+
+def pwm_from_fraction(value):
+    # Half-away-from-zero matches the magnitude shown by Math.round in the UI.
+    magnitude = math.floor(abs(value) * PWM_FULL_SCALE + .5)
+    return -magnitude if value < 0 else magnitude
 
 
 def parse_frame(raw, *, version="RR1"):
@@ -116,6 +123,7 @@ class SerialMotors:
         self.servo_targets = {}
         self.servo_memory = None
         self.restored_joints = set()
+        self.firmware_pwm_max = None
 
     def snapshot(self):
         joints = {}
@@ -134,7 +142,8 @@ class SerialMotors:
                              'limits_deg': list(self.config.servo_limits[i-1])}
         return {'backend': 'serial', 'protocol': self.version, 'port': self.port,
                 'connected': self.serial is not None and not self.fault, 'fault': self.fault,
-                'max_pwm': self.config.pwm, 'ramp_pwm_per_sec': self.config.ramp_pwm_per_sec,
+                'max_pwm': self.config.pwm, 'pwm_full_scale': PWM_FULL_SCALE,
+                'firmware_pwm_max': self.firmware_pwm_max, 'ramp_pwm_per_sec': self.config.ramp_pwm_per_sec,
                 'servo_max_deg_per_sec': self.config.servo_deg_per_sec,
                 'target_pwm': [self.left, self.right], 'applied_pwm': self.feedback.get('PWM'),
                 'encoders': self.feedback.get('ENC'), 'servos': joints,
@@ -201,10 +210,19 @@ class SerialMotors:
             self.stop()
             if self.version == 'RR2':
                 reply = self._request('CAPS')
-                if reply[5] != 2:
+                if reply[5] not in (2, 3):
                     raise MotorError('Grave sketch_TodosServos com suporte RR2 no Mega')
+                self.firmware_pwm_max = 255 if reply[5] == 3 else 120
+                if self.config.pwm > self.firmware_pwm_max:
+                    raise MotorError('Regrave o Mega com sketch_TodosServos e rover_integrated.h atualizados: '
+                                     'o firmware instalado aceita somente PWM até 120; esta execução solicita até '
+                                     + str(self.config.pwm))
                 self._request('RAMP', self.config.ramp_pwm_per_sec)
                 self._refresh_servo_references()
+            else:
+                self.firmware_pwm_max = 120
+                if self.config.pwm > self.firmware_pwm_max:
+                    raise MotorError('Firmware legado RR1 limitado a PWM 120; use --motor-pwm 120 ou migre para RR2 atualizado')
         except Exception as exc:
             self._fail(exc)
 
@@ -278,9 +296,10 @@ class SerialMotors:
 
     def move(self, action, duration_ms, *, linear_speed_pct=DEFAULT_SPEED_PCT, angular_speed_pct=DEFAULT_SPEED_PCT):
         linear, angular = drive_vector(action, linear_speed_pct=linear_speed_pct, angular_speed_pct=angular_speed_pct)
-        left = round((linear-angular)*self.config.pwm*(-1 if self.config.invert_left else 1))
-        right = round((linear+angular)*self.config.pwm*(-1 if self.config.invert_right else 1))
-        self._drive_pwm(left, right, duration_ms)
+        # Percentages always refer to the 8-bit PWM scale. An explicit lower
+        # --motor-pwm only caps the output; it does not rescale the sliders.
+        self.set_wheels(pwm_from_fraction(linear-angular),
+                        pwm_from_fraction(linear+angular), duration_ms)
 
     def set_wheels(self, left, right, duration_ms):
         limit = self.config.pwm

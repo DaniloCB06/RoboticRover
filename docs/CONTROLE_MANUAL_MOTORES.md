@@ -3,6 +3,13 @@
 Este guia descreve o firmware legado **RR1/rover_manual**, somente para tração.
 O controle integrado atual de rodas, encoders e servos usa [RR2](CONTROLE_INTEGRADO_RR2.md).
 
+**Atualização de 10/12/2026:** a dashboard e o cliente atuais usam percentuais
+da escala completa 0–255. `--motor-pwm` é apenas um teto explícito da saída.
+O firmware RR1 deste guia continua limitado a 120 e requer, por exemplo,
+`--motor-firmware traction --motor-pwm 80`. Os exemplos percentuais antigos
+abaixo registram o comportamento da entrega de bancada; para o Rover atual,
+consulte o guia RR2, incluindo a gravação do Mega para PWM até 255.
+
 Entrega de 24/11/2026. Testado no Mac com Mega virtual e compilação para Mega
 2560. **Nenhum firmware foi gravado e nenhum motor foi acionado.** A confirmação
 do módulo, alimentação, sentido das rodas e tempos reais fica para a bancada.
