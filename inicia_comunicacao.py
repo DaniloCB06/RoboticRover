@@ -165,6 +165,7 @@ print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "m
                   "speed_controls": speed_controls,
                   "integrated_controls": integrated_controls,
                   "station_clock": bool(getattr(__import__('roboticrover_pi3.station_clock',fromlist=['supports_raw_clock']),'supports_raw_clock',False)) if importlib.util.find_spec('roboticrover_pi3.station_clock') is not None else False,
+                  "servo_reference_memory": importlib.util.find_spec('roboticrover_pi3.servo_memory') is not None,
                   "serial_available": importlib.util.find_spec('serial') is not None,
                   "serial_ports": [str(p) for p in Path('/dev/serial/by-id').glob('*')],
                   "requested_serial_exists": len(__import__('sys').argv)>2 and Path(__import__('sys').argv[2]).exists(),
@@ -319,6 +320,8 @@ class Launcher:
             raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta o controle integrado de rodas e servos RR2.')
         if not info.get('station_clock'):
             raise RuntimeError('Atualize os módulos da Pi: falta a referência de tempo sincronizada com a estação.')
+        if not info.get('servo_reference_memory'):
+            raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta a memória de referências de Punho/Garra.')
         if self.args.motor_backend == 'serial':
             if not info.get('serial_available'):
                 raise RuntimeError('Instale pyserial na venv da Pi antes de usar o backend serial.')

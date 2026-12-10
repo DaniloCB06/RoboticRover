@@ -11,6 +11,7 @@ import secrets
 import time
 
 from .protocol import DEFAULT_SPEED_PCT, drive_vector
+from .servo_memory import ServoReferenceMemory
 
 MAX_FRAME = 128
 OPCODES = {"HELLO": 1, "ARM": 2, "WHEELS": 3, "STOP": 4, "DISARM": 5,
@@ -113,14 +114,21 @@ class SerialMotors:
         self.last_poll = float('-inf')
         self.feedback = {}
         self.servo_targets = {}
+        self.servo_memory = None
+        self.restored_joints = set()
 
     def snapshot(self):
         joints = {}
         for i in range(1, 5):
             angle = self.feedback.get(('ANGLE', i))
             measured = self.feedback.get(('AXPOS', i))
+            saved = self.servo_memory.saved(i) if self.servo_memory else None
             joints[str(i)] = {'commanded_deg': angle[0] if angle else None,
                              'target_deg': self.servo_targets.get(i, angle[0] if angle else None),
+                             'saved_deg': saved,
+                             'reference_source': ('restored_estimate' if i in self.restored_joints else
+                                                  'mega' if angle and angle[0] is not None else
+                                                  'saved_estimate' if saved is not None else 'unknown'),
                              'measured_deg': measured[0] if measured else None,
                              'feedback_age_ms': round((self.clock()-measured[1])*1000) if measured else None,
                              'limits_deg': list(self.config.servo_limits[i-1])}
@@ -129,7 +137,8 @@ class SerialMotors:
                 'max_pwm': self.config.pwm, 'ramp_pwm_per_sec': self.config.ramp_pwm_per_sec,
                 'servo_max_deg_per_sec': self.config.servo_deg_per_sec,
                 'target_pwm': [self.left, self.right], 'applied_pwm': self.feedback.get('PWM'),
-                'encoders': self.feedback.get('ENC'), 'servos': joints}
+                'encoders': self.feedback.get('ENC'), 'servos': joints,
+                'servo_reference_memory_error': self.servo_memory.error if self.servo_memory else None}
 
     def _consume(self, received):
         session, _, op, a, b, _ = received
@@ -141,6 +150,8 @@ class SerialMotors:
             maximum = 1800 if a < 3 else 3000
             if op == 'ANGLE' and -1 <= b <= maximum:
                 self.feedback[(op, a)] = (None if b < 0 else b/10, self.clock())
+                if self.servo_memory and b >= 0:
+                    self.servo_memory.observe(a, b/10)
             elif op == 'AXPOS' and a >= 3 and 0 <= b <= 1023:
                 self.feedback[(op, a)] = (round(b*300/1023, 1), self.clock())
 
@@ -173,6 +184,8 @@ class SerialMotors:
                 if len(ports) != 1:
                     raise MotorError('Conecte um único Mega USB ou informe --serial-port /dev/serial/by-id/IDENTIFICADOR_REAL')
                 self.port = str(ports[0])
+            if self.version == 'RR2':
+                self.servo_memory = ServoReferenceMemory(self.port, self.config.servo_limits, clock=self.clock)
             factory = self.factory
             if factory is None:
                 try:
@@ -191,7 +204,7 @@ class SerialMotors:
                 if reply[5] != 2:
                     raise MotorError('Grave sketch_TodosServos com suporte RR2 no Mega')
                 self._request('RAMP', self.config.ramp_pwm_per_sec)
-                self._request('STATE')
+                self._refresh_servo_references()
         except Exception as exc:
             self._fail(exc)
 
@@ -245,7 +258,23 @@ class SerialMotors:
             except Exception:
                 pass
             self.serial = None
+        if self.servo_memory:
+            self.servo_memory.flush(force=True)
         raise MotorError(self.fault) from exc
+
+    def _refresh_servo_references(self):
+        """Read the reference actually reached by the ramp, never the requested goal."""
+        self._request('STATE')
+        sequence = self.sequence
+        missing = {1, 2}
+        until = self.clock() + self.config.ack_timeout
+        try:
+            while missing and self.clock() < until:
+                reply = self._read()
+                if reply and reply[0] == self.session and reply[1] == sequence and reply[2] == 'ANGLE':
+                    missing.discard(reply[3])
+        except Exception as exc:
+            self._fail(exc)
 
     def move(self, action, duration_ms, *, linear_speed_pct=DEFAULT_SPEED_PCT, angular_speed_pct=DEFAULT_SPEED_PCT):
         linear, angular = drive_vector(action, linear_speed_pct=linear_speed_pct, angular_speed_pct=angular_speed_pct)
@@ -295,10 +324,15 @@ class SerialMotors:
         raise MotorError('Mega não confirmou referência após rearme')
 
     def stop(self):
+        had_servo_motion = bool(self.servo_targets)
         self.deadline = 0
         self.left = self.right = 0
         self._request("DISARM")
         self.servo_targets.clear()
+        if self.version == 'RR2' and had_servo_motion:
+            self._refresh_servo_references()
+            if self.servo_memory:
+                self.servo_memory.flush(force=True)
 
     def servo(self, joint, angle_deg, duration_ms, *, speed_pct=DEFAULT_SPEED_PCT, reference=False):
         if self.version != 'RR2':
@@ -323,8 +357,21 @@ class SerialMotors:
                 raise MotionExpired('Referência inicial expirou antes do envio')
             self._request('SINIT', joint, round(angle_deg*10))
             self.feedback[('ANGLE', joint)] = (angle_deg, self.clock())
+            self.restored_joints.discard(joint)
+            if self.servo_memory:
+                self.servo_memory.observe(joint, angle_deg)
         else:
             known = self.feedback.get(('ANGLE', joint))
+            saved = self.servo_memory.saved(joint) if self.servo_memory else None
+            if joint in (1, 2) and (not known or known[0] is None) and saved is not None:
+                self.stop()
+                if expires-self.clock() <= .04:
+                    raise MotionExpired('Comando expirou antes de recuperar a referência salva')
+                # Recovery is part of an authorized manual command, never boot/network reconnect.
+                self._request('SINIT', joint, round(saved*10))
+                self.feedback[('ANGLE', joint)] = (saved, self.clock())
+                self.restored_joints.add(joint)
+                known = self.feedback[('ANGLE', joint)]
             if not known or known[0] is None:
                 raise MotorError('Defina a referência de S1/S2 ou aguarde o retorno da ArbotiX em S3/S4')
             self._request('SRATE', joint, max(1, round(self.config.servo_deg_per_sec*speed_pct/10)))
@@ -352,6 +399,8 @@ class SerialMotors:
                     self._read()
             except Exception as exc:
                 self._fail(exc)
+            if self.servo_memory:
+                self.servo_memory.flush()
         return stopped
 
     def close(self):
@@ -362,6 +411,8 @@ class SerialMotors:
                 if self.serial is not None:
                     self.serial.close()
                     self.serial = None
+                if self.servo_memory:
+                    self.servo_memory.flush(force=True)
 
 
 def configured_motors():

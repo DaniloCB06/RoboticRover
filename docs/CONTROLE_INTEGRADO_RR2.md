@@ -32,10 +32,15 @@ Isso não garante que a posição física acompanhe essa velocidade sob carga.
 1. Entre em **MANUAL** e escolha **Pilotar Rover** ou **Controlar braço**.
 2. No Rover, segure um direcional para renovar o movimento; solte para parar.
    Um clique curto produz somente um pulso curto, sem deslocamento fixo.
-3. No braço, selecione S1/MG996R, S2/SG90, S3/AX-12A ID 1 ou S4/AX-12A ID 4.
-4. S1/S2 não têm retorno de posição. Informe um ângulo inicial correspondente
-   à montagem e clique **Aplicar ângulo inicial**. Essa ação pode mover o servo;
-   a posição anterior não é conhecida pelo software. Não há centralização no boot.
+3. No braço, selecione S1/Punho (MG996R), S2/Garra (SG90), S3/Ombro
+   (AX-12A ID 1) ou S4/Base (AX-12A ID 4).
+4. Punho/Garra não têm retorno de posição. Na primeira utilização, informe um
+   ângulo inicial correspondente à montagem e clique **Aplicar ângulo inicial**.
+   Nas próximas execuções, a referência salva fica disponível para os comandos
+   ±5° e **Segurar até o alvo**. O primeiro comando manual recupera a referência
+   no Mega e pode mover o servo. A dashboard identifica essa posição como estimada;
+   **Aplicar outro ângulo inicial** permite corrigir a referência antes da recuperação.
+   Iniciar a aplicação ou reconectar a rede não recupera fisicamente os servos.
 5. S3/S4 inicializam a referência pela posição recebida da ArbotiX. Sem leitura
    recente, os movimentos são bloqueados. Consultar posição não envia movimento.
 6. Use **−5°/+5°** para solicitar um passo com validade curta. Para um alvo maior,
@@ -54,6 +59,28 @@ A interface separa **alvo**, **referência comandada** e **posição medida**.
 MG996R/SG90 mostram posição medida indisponível. AX-12A mostram o retorno real
 do registrador de posição. Um ACK confirma aceitação pelo Mega, não chegada
 ao alvo. A tração mostra PWM aplicado pelo firmware e contagens dos encoders.
+
+### Referências salvas de Punho e Garra
+
+A Pi salva as últimas referências de S1/S2 retornadas pelo Mega em
+`.runtime/servo-references.json`, na raiz do projeto. Não salva um alvo ainda
+não alcançado pela rampa. As referências são atualizadas em memória com a
+telemetria e gravadas, quando mudam, no máximo uma vez por segundo durante
+o movimento. Ao parar um comando do braço, a Pi consulta a referência final
+e grava imediatamente. O arquivo usa substituição atômica e sincronização
+no disco; não faz parte do Git e não requer escrita na EEPROM do Arduino.
+
+O histórico é associado ao identificador USB estável do Mega. Arquivos
+inválidos, referências fora dos limites e histórico de outra placa não são
+aplicados. Sem identificador USB estável, a recuperação fica indisponível.
+Problemas de leitura/gravação aparecem na dashboard e no log, sem liberar
+movimentos nem bloquear o enlace serial por uma falha de armazenamento.
+
+Uma referência salva é uma estimativa da posição física: movimentar o braço
+desligado invalida essa suposição, e uma interrupção de energia pode perder as
+últimas atualizações. Ombro/Base continuam usando o retorno da ArbotiX.
+Esta funcionalidade exige atualizar a estação e os módulos Python da Pi;
+não exige regravar Mega ou ArbotiX.
 
 ## Ligação preparada
 
