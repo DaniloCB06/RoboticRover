@@ -212,12 +212,12 @@ def require_connection(host, port):
         raise RuntimeError(f"Sem acesso a {host}:{port}. Verifique a rede ou escolha o modo 1.") from exc
 
 
-def build_commands(mode, mac_ip, pi_dir, config):
+def build_commands(mode, mac_ip, pi_dir, config, camera_fps=15):
     python = f"{pi_dir}/apps/rover/.venv/bin/python"
     remote = [
         ["rover", [python, "-m", "roboticrover_pi3.competition_rover" if mode == 2 else "roboticrover_pi3"]],
         ["camera", [python, "-m", "roboticrover_pi3.camera", "--relay-host", "127.0.0.1",
-                    "--relay-port", "5002", "--relay-transport", "udp", "--fps", "15", "--preview-fps", "1"]],
+                    "--relay-port", "5002", "--relay-transport", "udp", "--fps", str(camera_fps), "--preview-fps", "1"]],
         ["publicador", [python, "-m", "roboticrover_pi3.competition_video", "--listen-host", "127.0.0.1",
                         "--listen-port", "5002", "--transport", "udp", "--basic", "--destination",
                         f"http://{mac_ip}:8890/rover/{config['COMPETITION_TEAM']}/whip"]],
@@ -615,7 +615,7 @@ class Launcher:
                 if stopping.is_set():
                     return False
                 mac_ip = self.check_pi()
-                _, commands = build_commands(self.mode, mac_ip, self.args.pi_dir, self.config)
+                _, commands = build_commands(self.mode, mac_ip, self.args.pi_dir, self.config, self.args.camera_fps)
                 if stopping.is_set():
                     return False
                 self.start_remote(commands, self.remote_environment)
@@ -726,6 +726,8 @@ def main():
     parser.add_argument("--pi", default=os.getenv("ROVER_SSH", "puc@puc.local"))
     parser.add_argument("--pi-dir", default="/home/puc/RoboticRover")
     parser.add_argument("--mac-ip", help="IPv4 do Mac; por padrão é obtido da sessão SSH")
+    parser.add_argument('--camera-fps', type=int, choices=(15, 30), default=15,
+                        help='FPS da câmera do Rover: 15 para estabilidade ou 30 para maior fluidez')
     parser.add_argument("--motor-backend", choices=("simulation", "serial"), default="simulation",
                         help="Tração: simulation (padrão) ou serial (somente após preparar Mega/fiação)")
     parser.add_argument("--serial-port", default="auto", help="auto escolhe um único Mega USB; ou /dev/serial/by-id/...")
@@ -760,7 +762,7 @@ def main():
     if args.dry_run:
         print(f"Tração: {args.motor_backend}; PWM máximo {args.motor_pwm}; porta {args.serial_port or 'não utilizada'}")
         mac_ip = args.mac_ip or "IP_MAC_OBTIDO_PELO_SSH"
-        local, remote = build_commands(mode, mac_ip, args.pi_dir, config)
+        local, remote = build_commands(mode, mac_ip, args.pi_dir, config, args.camera_fps)
         for name, command, _ in local:
             print("Mac / " + name + ": " + shlex.join(command))
         if mode == 1:
@@ -796,7 +798,7 @@ def main():
             mac_ip = launcher.check_pi()
             if stopping.is_set():
                 return
-            local, remote = build_commands(mode, mac_ip, args.pi_dir, config)
+            local, remote = build_commands(mode, mac_ip, args.pi_dir, config, args.camera_fps)
             environment = dict(os.environ, **config, NODE_RED_HOST="127.0.0.1", PORT="1880",
                                MQTT_HOST="127.0.0.1", MQTT_PORT="1883", COMPETITION_LOCAL_MQTT_PORT="1883",
                                ROVER_CAMERA_PROTOCOL="whep", ROVER_CAMERA_HEALTH_URL="",

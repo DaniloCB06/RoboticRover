@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import os
+from pathlib import Path
 import select
 import signal
 import subprocess
@@ -111,32 +112,41 @@ class FrameStore:
             return self.sequence, self.jpeg, self.received_utc
 
 
-def competition_output(host, port, fps, transport="udp"):
+def competition_output(host, port, fps, transport="udp", encoder="libx264"):
     from .competition import host_address
 
-    encoder = ["-map", "0:v:0", "-an", "-vf", f"fps={fps}",
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-            "-profile:v", "baseline", "-level:v", "3.1", "-pix_fmt", "yuv420p", "-threads", "1",
-            "-bf", "0", "-g", str(fps), "-b:v", "650k", "-maxrate", "800k", "-bufsize", "180k",
-            "-x264-params", f"keyint={fps}:min-keyint={fps}:scenecut=0:slices=1:repeat-headers=1"]
+    gop = max(1, (fps + 1) // 2)
+    codec = ["-map", "0:v:0", "-an", "-c:v", encoder, "-pix_fmt", "yuv420p",
+             "-bf", "0", "-g", str(gop), "-b:v", "650k", "-maxrate", "800k", "-bufsize", "120k",
+             "-fps_mode", "passthrough"]
+    if encoder == 'h264_v4l2m2m':
+        # 578 is FFmpeg's Constrained Baseline profile. The driver exposes it;
+        # SPS level rewriting keeps the low-resolution stream compatible with WHIP.
+        codec += ['-profile:v', '578', '-level:v', '31', '-num_output_buffers', '4',
+                  '-bsf:v', 'h264_metadata=level=3.1']
+    else:
+        codec += ['-preset', 'ultrafast', '-tune', 'zerolatency', '-profile:v', 'baseline',
+                  '-level:v', '3.1', '-threads', '2', '-x264-params',
+                  f'keyint={gop}:min-keyint={gop}:scenecut=0:repeat-headers=1']
     destination = f"{host_address(host)}:{port}"
     if transport == "tcp":
-        return encoder + ["-f", "fifo", "-fifo_format", "mpegts", "-format_opts", "flush_packets=1",
+        return codec + ["-f", "fifo", "-fifo_format", "mpegts", "-format_opts", "flush_packets=1",
                           "-queue_size", str(max(4, fps // 2)), "-drop_pkts_on_overflow", "1",
                           "-attempt_recovery", "1", "-recover_any_error", "1", "-recovery_wait_time", "1",
                           "-restart_with_keyframe", "1",
                           f"tcp://{destination}?tcp_nodelay=1&send_buffer_size=16384&timeout=3000000"]
-    return encoder + [
+    return codec + [
             "-f", "mpegts", "-muxdelay", "0", "-flush_packets", "1",
             f"udp://{destination}?pkt_size=1316"]
 
 
-def ffmpeg_command(args):
+def ffmpeg_command(args, encoder="libx264"):
     preview_fps = args.preview_fps
     if args.relay_host and preview_fps is None:
         preview_fps = min(args.fps, 8)
     command = [args.ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostdin",
-            "-fflags", "+discardcorrupt", "-f", "v4l2", "-input_format", args.input_format,
+            "-fflags", "+discardcorrupt+nobuffer", "-thread_queue_size", "2",
+            "-f", "v4l2", "-input_format", args.input_format,
             "-video_size", f"{args.width}x{args.height}", "-framerate", str(args.fps), "-i", args.device,
             "-filter_threads", "1", "-map", "0:v:0", "-an", "-threads", "1"]
     if preview_fps:
@@ -144,7 +154,7 @@ def ffmpeg_command(args):
     quality = max(args.quality, 10) if args.relay_host else args.quality
     command.extend(["-c:v", "mjpeg", "-q:v", str(quality), "-f", "image2pipe", "pipe:1"])
     if getattr(args, "relay_host", None):
-        command.extend(competition_output(args.relay_host, args.relay_port, args.fps, args.relay_transport))
+        command.extend(competition_output(args.relay_host, args.relay_port, args.fps, args.relay_transport, encoder))
     return command
 
 
@@ -155,6 +165,25 @@ class Capture:
         self.stop_event = threading.Event()
         self.process = None
         self.thread = threading.Thread(target=self.run, name="camera-capture", daemon=True)
+        self.encoder = 'libx264'
+
+    def select_encoder(self):
+        requested = getattr(self.args, 'encoder', 'auto')
+        if not self.args.relay_host or requested == 'software':
+            return 'libx264'
+        try:
+            devices = [p for p in Path('/sys/class/video4linux').glob('video*/name')
+                       if 'codec-encode' in p.read_text() and
+                       os.access('/dev/' + p.parent.name, os.R_OK | os.W_OK)]
+            if devices:
+                info = subprocess.run([self.args.ffmpeg, '-hide_banner', '-encoders'],
+                                      capture_output=True, text=True, timeout=3)
+                if info.returncode == 0 and 'h264_v4l2m2m' in info.stdout:
+                    return 'h264_v4l2m2m'
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        LOG.info('Encoder de hardware indisponível; usando libx264.')
+        return 'libx264'
 
     def start(self):
         self.thread.start()
@@ -166,22 +195,23 @@ class Capture:
         if process and process.poll() is None:
             process.terminate()
             try:
-                process.wait(timeout=3)
+                process.wait(timeout=1.5)
             except subprocess.TimeoutExpired:
                 process.kill()
         self.thread.join(timeout=5)
 
     def run(self):
+        self.encoder = self.select_encoder()
         while not self.stop_event.is_set():
             try:
-                LOG.info("Opening %s (%sx%s @ %s FPS)", self.args.device,
-                         self.args.width, self.args.height, self.args.fps)
-                self.process = subprocess.Popen(ffmpeg_command(self.args), stdout=subprocess.PIPE,
+                LOG.info("Opening %s (%sx%s @ %s FPS), H.264=%s", self.args.device,
+                         self.args.width, self.args.height, self.args.fps, self.encoder)
+                self.process = subprocess.Popen(ffmpeg_command(self.args, self.encoder), stdout=subprocess.PIPE,
                                                 stdin=subprocess.DEVNULL, bufsize=0)
                 parser = JpegParser()
                 last_frame = time.monotonic()
                 while not self.stop_event.is_set():
-                    if time.monotonic() - last_frame > 5:
+                    if time.monotonic() - last_frame > 4:
                         self.frames.fail("capture_stalled")
                         break
                     readable, _, _ = select.select([self.process.stdout], [], [], 1)
@@ -195,7 +225,7 @@ class Capture:
                         last_frame = time.monotonic()
                 if not self.stop_event.is_set():
                     self.frames.fail("capture_disconnected")
-                    LOG.warning("Capture ended; retrying in 2 seconds")
+                    LOG.warning("Capture ended; retrying in 0.5 seconds")
             except OSError as exc:
                 self.frames.fail("capture_unavailable")
                 LOG.warning("Cannot open capture: %s", exc)
@@ -205,16 +235,19 @@ class Capture:
                     if process.poll() is None:
                         process.terminate()
                         try:
-                            process.wait(timeout=3)
+                            process.wait(timeout=1.5)
                         except subprocess.TimeoutExpired:
                             process.kill()
-                            process.wait(timeout=3)
+                            process.wait(timeout=1.5)
                     if process.stdout:
                         process.stdout.close()
                     self.process = None
             if not self.stop_event.is_set():
+                if self.encoder == 'h264_v4l2m2m':
+                    LOG.warning('Captura com hardware interrompida; retomando com libx264 nesta execução.')
+                    self.encoder = 'libx264'
                 self.frames.restarts += 1
-                self.stop_event.wait(2)
+                self.stop_event.wait(.5)
 
 
 class CameraServer(ThreadingHTTPServer):
@@ -319,6 +352,8 @@ def build_parser():
     parser.add_argument("--fps", type=int, default=15)
     parser.add_argument("--quality", type=int, default=5)
     parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument('--encoder', choices=('auto', 'software'), default='auto',
+                        help='auto prefere H.264 por hardware e retorna a libx264 em caso de falha')
     parser.add_argument("--input-format", default="yuyv422", choices=("yuyv422", "mjpeg"))
     parser.add_argument("--relay-host", help="IP da estação-base para vídeo H.264/MPEG-TS")
     parser.add_argument("--relay-port", type=int, default=5000)

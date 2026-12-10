@@ -736,17 +736,46 @@
       setTimeout(refreshCameras,10000);
     }
     function watchWebRTC(view,generation){
-      const camera=cameras[view],video=cameraElement(view,'Video');let progress=null,lastFrame=Date.now();
+      const camera=cameras[view],video=cameraElement(view,'Video');
+      let progress=null,lastFrame=performance.now(),sampleAt=lastFrame,sampleFrames=null,fps=null,decodedFps=null,statsAt=0,statsPending=false,previousStats=null,bufferMs=null,lost=null;
+      const stallLimit=view==='rover'?4000:12000;
+      function readStats(){
+        if(statsPending||!camera.pc?.getStats)return;
+        statsPending=true;
+        camera.pc.getStats().then(report=>{
+          if(generation!==camera.generation)return;
+          for(const s of report.values()){
+            if(s.type!=='inbound-rtp'||!['video'].includes(s.kind||s.mediaType))continue;
+            if(Number.isFinite(s.packetsLost))lost=Math.max(0,s.packetsLost);
+            if(previousStats?.id===s.id){
+              const seconds=(s.timestamp-previousStats.timestamp)/1000;
+              if(seconds>0&&Number.isFinite(s.framesDecoded)&&Number.isFinite(previousStats.framesDecoded)){decodedFps=Math.max(0,(s.framesDecoded-previousStats.framesDecoded)/seconds);statsAt=performance.now();}
+              const count=s.jitterBufferEmittedCount-previousStats.jitterBufferEmittedCount;
+              const delay=s.jitterBufferDelay-previousStats.jitterBufferDelay;
+              if(count>0&&Number.isFinite(delay)&&delay>=0)bufferMs=delay/count*1000;
+            }
+            previousStats={id:s.id,timestamp:s.timestamp,framesDecoded:s.framesDecoded,jitterBufferDelay:s.jitterBufferDelay,jitterBufferEmittedCount:s.jitterBufferEmittedCount};
+            break;
+          }
+        }).catch(()=>{}).finally(()=>{statsPending=false;});
+      }
       function check(){
         if(generation!==camera.generation)return;
-        const frames=video.getVideoPlaybackQuality?.().totalVideoFrames??video.currentTime;
+        const now=performance.now(),quality=video.getVideoPlaybackQuality?.();
+        const frames=quality?.totalVideoFrames??video.currentTime;
+        if(sampleFrames!==null&&quality&&now>sampleAt)fps=Math.max(0,(frames-sampleFrames)*1000/(now-sampleAt));
+        sampleFrames=frames;sampleAt=now;
         if(video.readyState>=2&&video.videoWidth>0&&frames!==progress){
-          progress=frames;lastFrame=Date.now();camera.healthy=true;camera.lastError=null;
-          video.hidden=false;cameraElement(view,'Empty').hidden=true;cameraStatus(view,'AO VIVO · WEBRTC',true);
+          progress=frames;lastFrame=now;camera.healthy=true;camera.lastError=null;
+          video.hidden=false;cameraElement(view,'Empty').hidden=true;
+          const currentFps=now-statsAt<2500?decodedFps??fps:fps;
+          cameraStatus(view,'AO VIVO · '+video.videoWidth+'×'+video.videoHeight+(currentFps!==null?' · '+currentFps.toFixed(1)+' FPS':'')+(bufferMs!==null?' · buffer '+Math.round(bufferMs)+' ms':'')+(lost!==null?' · pacotes perdidos '+lost:''),true);
         }
-        if(Date.now()-lastFrame>12000){
+        if(now-lastFrame>2000)cameraStatus(view,'SEM NOVOS QUADROS · '+((now-lastFrame)/1000).toFixed(1)+' s');
+        if(now-lastFrame>stallLimit){
           stopCamera(view);cameraElement(view,'EmptyMessage').textContent='Aguardando novos quadros. Reconectando automaticamente…';cameraStatus(view,'SEM VÍDEO · reconectando');retryCamera(view,camera.generation,1500);return;
         }
+        readStats();
         camera.healthTimer=setTimeout(check,1000);
       }
       check();

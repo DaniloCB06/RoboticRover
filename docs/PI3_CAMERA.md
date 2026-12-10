@@ -1,5 +1,45 @@
 # Webcam da Pi 3 na dashboard
 
+## Aprimoramento de baixa latência — 10/12/2026
+
+O iniciador atual usa o fluxo abaixo; a descrição de HTTP MJPEG nas seções
+seguintes documenta o modo de acesso direto/legado:
+
+```text
+Webcam → FFmpeg na Pi → H.264/UDP local → publicador WHIP na Pi
+       → MediaMTX na estação → WebRTC na dashboard e visão na estação
+```
+
+A captura permanece em 640×480 a 15 FPS por padrão. O iniciador aceita
+`--camera-fps 30` para solicitar 30 FPS na mesma resolução; o formato anunciado
+pela webcam permite essa taxa, mas o FPS entregue depende da captura e da rede.
+Não há duplicação artificial de quadros para preencher a taxa solicitada.
+
+O modo `--encoder auto` do processo de câmera prefere `h264_v4l2m2m` quando
+há um dispositivo `codec-encode` acessível e o FFmpeg anuncia esse encoder.
+Uma interrupção nessa captura retorna a `libx264` pelo restante da execução.
+O encoder por software usa dois threads, mantendo perfil Baseline e ausência
+de B-frames. Quadros-chave são solicitados a cada aproximadamente meio segundo.
+O publicador preserva SPS/PPS e os repete nos IDRs quando o encoder não os
+repete, permitindo recuperar vídeo após descarte sem aguardar novos cabeçalhos.
+
+A fila de entrada da captura fica limitada a dois quadros. O descarte de
+quadros corrompidos e os limites existentes do relé são mantidos. A captura
+reinicia após quatro segundos sem JPEG de monitoramento, com intervalo de
+0,5 segundo entre tentativas. O publicador também retenta em 0,5 segundo.
+Na dashboard, a câmera do Rover reconecta após quatro segundos sem progresso;
+a câmera da arena mantém o prazo de doze segundos.
+
+O indicador WebRTC mostra resolução e FPS recebidos, pacotes perdidos
+acumulados e tempo médio recente no buffer do navegador, quando disponíveis.
+Esse tempo de buffer **não é a latência da câmera até a tela**. Navegadores
+sem essas estatísticas continuam usando o progresso da reprodução. O preview
+JPEG a 1 FPS é independente do vídeo WebRTC e não mede seu FPS.
+
+Não foram executados testes automatizados, benchmarks ou acionamentos de
+hardware nesta alteração. Os avisos de captura USB corrompida observados na
+avaliação ainda exigem conferência da webcam/conexão se persistirem.
+
 ## Implementação e ambiente testado em 17/11/2026
 
 - Webcam USB `1908:2310` (GEMBIRD / Generic USB2.0 PC CAMERA), driver UVC.

@@ -85,6 +85,26 @@ def h264_boundary(packet):
     return bool(nals & {1, 5}), {5, 7, 8}.issubset(nals)
 
 
+def recover_h264_headers(packet, headers):
+    """Some hardware encoders emit SPS/PPS only once. Repeat them on IDR frames."""
+    if packet.is_corrupt:
+        return packet
+    nals = [nal for nal in START_CODE.split(bytes(packet))[1:] if nal]
+    present = {nal[0] & 31 for nal in nals}
+    for nal in nals:
+        kind = nal[0] & 31
+        if kind in (7, 8) and len(nal) <= 4096:
+            headers[kind] = b'\x00\x00\x00\x01' + nal
+    if (5 in present and packet.pts is not None and packet.time_base is not None
+            and not {7, 8}.issubset(present) and {7, 8}.issubset(headers)):
+        import av
+        # Repeat the pair in SPS/PPS order before the original access unit.
+        restored = av.Packet(headers[7] + headers[8] + bytes(packet))
+        restored.pts, restored.dts, restored.time_base = packet.pts, packet.dts, packet.time_base
+        return restored
+    return packet
+
+
 def open_input(source):
     import av
 
@@ -149,7 +169,7 @@ async def relay(whip, source, stopped):
     class EncodedVideo(MediaStreamTrack):
         kind = "video"
 
-        def __init__(self):
+        def __init__(self, extradata=b''):
             super().__init__()
             self.queue = asyncio.Queue(maxsize=4)
             self.ended = asyncio.Event()
@@ -157,6 +177,10 @@ async def relay(whip, source, stopped):
             self.output_needs_keyframe = True
             self.first_pts = None
             self.discarded = 0
+            self.headers = {}
+            for nal in START_CODE.split(extradata)[1:]:
+                if nal and nal[0] & 31 in (7, 8) and len(nal) <= 4096:
+                    self.headers[nal[0] & 31] = b'\x00\x00\x00\x01' + nal
 
         def clear(self):
             self.discarded += self.queue.qsize()
@@ -170,6 +194,7 @@ async def relay(whip, source, stopped):
                     packet = await asyncio.to_thread(next, packets, None)
                     if packet is None or not packet.size:
                         break
+                    packet = recover_h264_headers(packet, self.headers)
                     valid, keyframe = h264_boundary(packet)
                     if not valid:
                         if packet.is_corrupt or packet.pts is None:
@@ -215,7 +240,7 @@ async def relay(whip, source, stopped):
         container.close()
         raise ValueError("A entrada MPEG-TS deve conter vídeo H.264")
     peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
-    video = EncodedVideo()
+    video = EncodedVideo(stream.codec_context.extradata or b'')
     worker = asyncio.create_task(video.read(container.demux(stream)))
     failed = asyncio.Event()
 
@@ -283,7 +308,7 @@ async def run(whip, source):
             LOG.warning("Relé indisponível: %s", exc)
         if not stopped.is_set():
             try:
-                await asyncio.wait_for(stopped.wait(), timeout=2)
+                await asyncio.wait_for(stopped.wait(), timeout=.5)
             except asyncio.TimeoutError:
                 pass
 
