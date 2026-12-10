@@ -283,6 +283,7 @@ class Launcher:
         self.remote_stopped = threading.Event()
         self.messages = []
         self.remote_environment = None
+        self.stopping = threading.Event()
         self.master = False
         self.master_pid = None
         self.socket_dir = Path(tempfile.mkdtemp(prefix="rr-start-", dir="/tmp"))
@@ -293,9 +294,36 @@ class Launcher:
         return ["ssh", "-4", "-S", self.socket, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
                 *extra, self.args.pi]
 
+    def ssh_result(self, command, *, timeout, label):
+        """Capture a bounded SSH query while allowing Ctrl+C to cancel promptly."""
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + timeout
+        try:
+            while not self.stopping.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RemoteSessionError(f"{label}: a Pi não respondeu em {timeout} segundos.")
+                try:
+                    stdout, stderr = process.communicate(timeout=min(.2, remaining))
+                    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+                except subprocess.TimeoutExpired:
+                    continue
+            raise KeyboardInterrupt
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            process.stdout.close()
+            process.stderr.close()
+
     def connect(self, *, interactive=True):
         if not interactive:
-            result = subprocess.run(self.ssh("-O", "check"), capture_output=True, text=True, timeout=3)
+            result = self.ssh_result(self.ssh("-O", "check"), timeout=3, label="Verificação da sessão SSH")
             if result.returncode == 0:
                 return
             self.master_pid = None
@@ -314,20 +342,32 @@ class Launcher:
         if interactive:
             subprocess.run(command + [self.args.pi], check=True)
         else:
-            result = subprocess.run(command + [self.args.pi], stdin=subprocess.DEVNULL,
-                                    capture_output=True, text=True, timeout=12)
+            result = self.ssh_result(command + [self.args.pi], timeout=12, label="Reconexão SSH")
             if result.returncode:
                 raise RemoteSessionError(result.stderr.strip() or "Não foi possível reconectar o SSH.")
-        result = subprocess.run(self.ssh("-O", "check"), capture_output=True, text=True, timeout=3)
+        result = self.ssh_result(self.ssh("-O", "check"), timeout=3, label="Confirmação da sessão SSH")
         match = re.search(r"pid=(\d+)", result.stderr)
         if result.returncode or match is None:
-            raise RuntimeError("A conexão SSH não confirmou o compartilhamento da sessão.")
+            raise RemoteSessionError("A conexão SSH não confirmou o compartilhamento da sessão.")
         self.master_pid = int(match.group(1))
+
+    def reconnect(self):
+        try:
+            self.connect(interactive=False)
+        except RemoteSessionError as exc:
+            if "Permission denied" not in str(exc):
+                raise
+            if self.stopping.is_set():
+                raise KeyboardInterrupt
+            print("A conexão SSH anterior foi perdida e a Pi exige autenticação novamente.", flush=True)
+            self.connect(interactive=True)
 
     def check_pi(self):
         python = self.args.pi_dir + "/apps/rover/.venv/bin/python"
         command = shlex.join([python, "-c", REMOTE_CHECK, self.args.pi_dir, self.args.serial_port])
-        result = subprocess.run(self.ssh() + [command], input="", capture_output=True, text=True, timeout=25)
+        result = self.ssh_result(self.ssh() + [command], timeout=25, label="Verificação da instalação na Pi")
+        if result.returncode == 255:
+            raise RemoteSessionError("Falha de comunicação SSH ao verificar a Pi: " + result.stderr.strip()[-600:])
         if result.returncode:
             raise RuntimeError("Não foi possível verificar a instalação na Pi:\n" + result.stderr.strip())
         info = json.loads(result.stdout)
@@ -370,13 +410,16 @@ class Launcher:
         if self.mode == 2:
             check = shlex.join([python, "-c", "import socket,sys; socket.create_connection((sys.argv[1],int(sys.argv[2])),timeout=3).close()",
                                 self.config["COMPETITION_HOST"], self.config["COMPETITION_MQTT_PORT"]])
-            result = subprocess.run(self.ssh() + [check], input="", capture_output=True, text=True, timeout=10)
+            result = self.ssh_result(self.ssh() + [check], timeout=10, label="Verificação da rede do professor na Pi")
+            if result.returncode == 255:
+                raise RemoteSessionError("O SSH interrompeu a verificação da rede do professor.")
             if result.returncode:
                 if self.args.mode in (None, 'auto') and self.remote_environment is None:
                     print('A Pi não alcança o professor; iniciando em modo local automático.', flush=True)
                     forward = self.ssh('-O', 'forward', '-R', '127.0.0.1:18883:127.0.0.1:1883')
-                    result = subprocess.run(forward, stdin=subprocess.DEVNULL,
-                                            capture_output=True, text=True, timeout=10)
+                    result = self.ssh_result(forward, timeout=10, label="Abertura do túnel MQTT")
+                    if result.returncode == 255:
+                        raise RemoteSessionError("O SSH interrompeu a abertura do túnel MQTT.")
                     if result.returncode:
                         raise RuntimeError('Não foi possível abrir o túnel MQTT local: '+result.stderr.strip())
                     self.mode = 1
@@ -484,8 +527,10 @@ class Launcher:
             deadline=time.monotonic()+timeout
             data=bytearray()
             while time.monotonic()<deadline:
-                if not select.select([process.stdout],[],[],max(0,deadline-time.monotonic()))[0]:
-                    break
+                if self.stopping.is_set():
+                    raise KeyboardInterrupt
+                if not select.select([process.stdout],[],[],min(.2,max(0,deadline-time.monotonic())))[0]:
+                    continue
                 part=os.read(process.stdout.fileno(),1024)
                 if not part:
                     raise RemoteSessionError('SSH encerrou durante sincronização de tempo.')
@@ -496,7 +541,7 @@ class Launcher:
                     return bytes(data).split(b'\n',1)[0].decode('ascii')
             raise RemoteSessionError('Sem resposta da Pi para sincronização de tempo.')
         try:
-            if receive(5)!='ready':
+            if receive(15)!='ready':
                 raise RemoteSessionError('A Pi não confirmou a sincronização de tempo.')
             samples=[]
             for _ in range(5):
@@ -639,15 +684,7 @@ class Launcher:
             self.ensure_running(check_remote=False)
             try:
                 self.release_remote_channel()
-                try:
-                    self.connect(interactive=False)
-                except RemoteSessionError as exc:
-                    if "Permission denied" not in str(exc):
-                        raise
-                    if stopping.is_set():
-                        return False
-                    print("A conexão SSH anterior foi perdida e a Pi exige autenticação novamente.", flush=True)
-                    self.connect(interactive=True)
+                self.reconnect()
                 if stopping.is_set():
                     return False
                 mac_ip = self.check_pi()
@@ -839,15 +876,28 @@ def main():
                 print('Servidor deixou de responder; iniciando em modo local automático.', flush=True)
                 mode = 1
         launcher = Launcher(args, mode, config)
-        stopping = threading.Event()
+        stopping = launcher.stopping
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(signum, lambda *_: stopping.set())
         try:
             launcher.connect()
-            mac_ip = launcher.check_pi()
-            mode = launcher.mode
+            last_error = None
+            last_report = 0
+            while not stopping.is_set():
+                try:
+                    launcher.reconnect()
+                    mac_ip = launcher.check_pi()
+                    break
+                except RemoteSessionError as exc:
+                    message = str(exc)
+                    now = time.monotonic()
+                    if message != last_error or now - last_report >= 30:
+                        print("Inicialização aguardando a Pi: " + message, flush=True)
+                        last_error, last_report = message, now
+                    stopping.wait(3)
             if stopping.is_set():
                 return
+            mode = launcher.mode
             local, remote = build_commands(mode, mac_ip, args.pi_dir, config, args.camera_fps)
             environment = dict(os.environ, **config, NODE_RED_HOST="127.0.0.1", PORT="1880",
                                MQTT_HOST="127.0.0.1", MQTT_PORT="1883", COMPETITION_LOCAL_MQTT_PORT="1883",
