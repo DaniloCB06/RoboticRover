@@ -111,6 +111,8 @@ class SimulatedController:
 
         if packet.event_type == "mode_command":
             next_state = data["mode"]
+            if next_state == 'APROXIMACAO':
+                return Decision(command_id, False, 'approach_requires_navigation_target', self.state)
             override = data.get("operator_override", False)
             if override and (next_state != "CAPTURA_MANUAL" or self.state != "SEGURO_ESPERA"
                              or not self.manual_authorized):

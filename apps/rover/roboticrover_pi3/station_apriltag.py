@@ -89,5 +89,6 @@ class AprilTagDetector:
                 continue
             boxes.append({"id": int(tag.tag_id), "xyxy": xyxy,
                           "corners": [[float(x / width), float(y / height)] for x, y in corners],
-                          "distance_m": distance, "depth_m": float(pose[2]), "estimated": not self.calibrated})
+                          "distance_m": distance, "x_m": float(pose[0]),
+                          "depth_m": float(pose[2]), "estimated": not self.calibrated})
         return sorted(boxes, key=lambda box: box["distance_m"])[:32]

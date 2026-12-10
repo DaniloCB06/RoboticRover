@@ -1,32 +1,33 @@
 # Protocolo v1 e estados
 
 Cada mensagem possui `version`, `timestamp`, `source`, `simulated`, `type` e
-`data`. Campos extras são rejeitados. O schema é validado em todas as entradas e
-saídas Python; o Node-RED interpreta JSON e verifica envelope/tópico antes de
-encaminhar aos Debug. A decisão final de comando pertence ao controlador Python.
+`data`. O cliente operacional `roboticrover_pi3` valida envelope, tópicos,
+origem e prazos em `protocol.py`; a autorização final pertence à FSM na Pi.
+O pacote legado `rover` usa o JSON Schema do simulador. A extensão de
+`navigation_command` também está documentada nesse schema.
 
-## Máquina de estados
+## Máquina de estados operacional
 
-| Estado atual | Próximo modo permitido, além de espera e do próprio estado |
+| Estado atual | Transição |
 | --- | --- |
-| SEGURO_ESPERA | BUSCA |
-| BUSCA | APROXIMACAO |
-| APROXIMACAO | AGUARDANDO_PEGA |
-| AGUARDANDO_PEGA | CAPTURA_MANUAL |
-| CAPTURA_MANUAL | BUSCA |
+| SEGURO_ESPERA | BUSCA por comando do operador |
+| BUSCA | APROXIMACAO ao confirmar a tag não visitada mais próxima visível |
+| APROXIMACAO | CAPTURA_MANUAL após confirmar chegada e parada |
+| CAPTURA_MANUAL | BUSCA para novo ciclo, ou ESPERA |
 
-Os Injects simulam o progresso operacional. Não há detecção de objeto real nem
-transições temporizadas que retomem uma missão sem intervenção. Todo modo emite
-estado e log. Ações manuais de movimento só são aceitas em CAPTURA_MANUAL e
-param em até 1 s pelo relógio monotônico local; ao expirar, entram em espera.
-Qualquer mudança de modo também zera movimento e seu prazo.
+ESPERA/PARAR são aceitos em qualquer estado. O modo APROXIMACAO não pode ser
+forçado pelo botão de modo: exige o alvo validado da navegação. O estado
+AGUARDANDO_PEGA permanece disponível para compatibilidade, mas o seguidor
+integrado passa diretamente para CAPTURA_MANUAL. Ações manuais de movimento
+só são aceitas em CAPTURA_MANUAL. Os comandos de tração têm prazo curto no
+adaptador serial e watchdog independente no Mega.
 
 A autorização manual pertence ao controlador e é publicada em
-`rover/estado.data.manual_enabled`. A conclusão confirmada da aproximação,
-representada por `AGUARDANDO_PEGA`, libera o operador e seleciona o manipulador.
-O método `approach_completed()` permite à futura navegação informar essa
-conclusão; não existe temporizador que simule chegada física. Início, BUSCA,
-APROXIMAÇÃO, falhas, perda de heartbeat e reconexões não autorizam controle.
+`rover/estado.data.manual_enabled`. `approach_completed(enter_manual=True)`
+libera o operador e seleciona o manipulador após a confirmação da chegada.
+BUSCA/APROXIMACAO, falhas, perda de heartbeat e reconexões não autorizam
+controle manual por si só. A confirmação de chegada depende de quadros e
+distância medidos, não apenas de tempo transcorrido.
 
 Espaço envia `PARAR` com `take_control: true`; o Rover sempre pode parar, mas
 só autoriza controle se o heartbeat for válido e não houver falha latched.
@@ -127,7 +128,7 @@ Os contratos desta fase não são uma barreira de autenticação: qualquer clien
 local autorizado ao broker anônimo pode declarar a origem da estação. Use ACL,
 credenciais e TLS antes de conectar o Rover pela rede.
 
-## Missão manual e eventos preparados para a navegação
+## Missão manual e navegação AprilTag
 
 A estação confirma a peça em três quadros distintos, apenas no manual autorizado.
 A identificação liga automaticamente ao entrar no manual, com carregamento do modelo
@@ -143,28 +144,41 @@ Não há publicação se nenhuma peça válida foi reconhecida.
 | --- | --- |
 | `rover/<id>/detection` | Publicação da estação: `ts`, `artifact`, `conf` e, se conhecido, `tag`; QoS 1, sem retain |
 | `arena/state` | Rodada atual, usada para impedir envio de pendências de outra rodada |
-| `rover/cmd/navigation` | Eventos locais preparados: `target`, `arrived`, `reset_visits`; nenhuma ação de tração |
+| `rover/cmd/navigation` | Navegação local: `target`, `drive`, `stop`, `arrived`, `reset_visits` |
 | `rover/<id>/cmd/rr/navigation` | Mesmo evento encaminhado pela ponte da estação ao cliente da Pi |
 | `rover/estado` / `rover/<id>/rr/estado` | Estado confirmado com `navigation_session`, `target_tag` e `visited_tags` |
 | `rover/cmd/ack` / `rover/<id>/rr/cmd/ack` | Aceitação/rejeição do evento, com `navigation: true` |
 
-O evento de missão usa envelope v1, `type: navigation_command`, origem configurada
-por `NAVIGATION_SOURCE` (padrão `station-navigation`) e dados com `command_id`
-UUID, `search_id`, `action`, `duration_ms: 300` e `expires_at` de 5 s.
-O campo de duração é reservado; os eventos não comandam tração.
-`target` e `arrived` também exigem `tag` inteiro. O receptor rejeita retained,
-origem inesperada, prazo vencido e timestamp fora da janela comum do protocolo. O `search_id` é o valor de
-`navigation_session` publicado pela Pi ao aceitar BUSCA. `reset_visits` só é
-aceito em ESPERA; os outros eventos exigem a sessão correta.
+A navegação usa envelope v1, `type: navigation_command`, origem `NAVIGATION_SOURCE`
+(padrão `station-navigation`), `command_id` UUID, `search_id`, `action`,
+`duration_ms: 250` e `expires_at`. A Pi publica `navigation_session` ao aceitar
+BUSCA; todas as ações, exceto `reset_visits`, exigem esse ciclo e `sequence`
+inteiro crescente. `reset_visits` só é aceito em ESPERA.
 
-`target` guarda uma tag ainda não visitada e muda BUSCA para APROXIMACAO, sem
-mover rodas. O futuro navegador confirma a chegada por `arrived` ou chamando
-`complete_approach(tag, search_id)` sob o lock do cliente da Pi. A confirmação
-verifica o alvo, o estado e o heartbeat, pede parada, grava a lista persistente e
-entra diretamente em CAPTURA_MANUAL. Repetições QoS 1 da mesma chegada não criam
-outra visita/sessão. A lista fica em `.runtime/visited-tags.json` na Pi.
-A família da integração futura é `tag25h9`; detecção da tag, escolha da mais
-próxima e movimentação de aproximação não foram implementadas nesta entrega.
+| Ação | Campos específicos | Efeito / QoS |
+| --- | --- | --- |
+| `target` | `tag` | Para e trava o alvo não visitado; BUSCA → APROXIMACAO; QoS 1 |
+| `drive` | `phase`, `tag` (nulo em BUSCA), `left_pwm`, `right_pwm`, `frame_id`, `observed_at` | PWM lógico das rodas; QoS 0 nas duas etapas da ponte |
+| `stop` | Nenhum | Desarma a tração em BUSCA/APROXIMACAO; QoS 1 |
+| `arrived` | `tag`, `distance_m`, `frame_id`, `observed_at` | Confirma chegada após parada; QoS 1 |
+| `reset_visits` | Nenhum | Limpa a lista persistente em ESPERA; QoS 1 |
+
+`drive` e `arrived` têm `expires_at` de 300 ms e exigem observação de até
+350 ms. Os demais expiram em 2 s. `frame_id` deve crescer para cada comando
+baseado em imagem: republicar o mesmo quadro não renova movimento. A lease da
+tração é limitada a 250 ms, ao prazo do envelope e à idade do quadro. A busca
+aceita apenas giro à esquerda; a aproximação exige a tag travada, fase correta,
+heartbeat e PWM dentro do limite autônomo configurado na Pi. As polaridades
+físicas são aplicadas pelo mesmo adaptador serial usado no manual.
+
+A estação confirma o alvo em dois quadros e a chegada em pelo menos três,
+mantendo distância estimada de até 18 cm por 300 ms (padrões). A Pi exige
+200 ms parada, desarma o Mega e chama `complete_approach(tag, search_id)`.
+Grava a tag em `.runtime/visited-tags.json` e entra diretamente em CAPTURA_MANUAL.
+A chegada repetida não cria outra visita. Retained, replay, fonte inesperada,
+fase/ciclo incorretos e referências vencidas não autorizam atuação.
+ACK/estado não são emitidos para cada renovação aceita de `drive`/`stop`, evitando
+tráfego contínuo extra. Rejeições e transições continuam sendo informadas.
 
 A estação mantém a última identificação (`last_detection`), solicitações e seleção
 em `.runtime/vision-publications.json`. O resultado é salvo antes de qualquer

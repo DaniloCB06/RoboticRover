@@ -1,13 +1,19 @@
 # Contrato MQTT v1 — preparação Pi 3
 
-Tópicos reaproveitados do `flows.json` apresentado pelo grupo. Esta implementação
-é **somente para teste de comunicação**, sem controle de hardware.
+Tópicos usados pela dashboard, estação de visão e cliente da Pi. O backend serial
+atua no Mega via RR2; o backend simulation valida o fluxo sem atuar em hardware.
+Detalhes atuais: [Navegação AprilTag](../../docs/NAVEGACAO_APRILTAG.md).
+O JSON Schema mantém as mensagens históricas do simulador com `simulated:true` e
+adiciona `navigation_command` para a estação. O cliente operacional `roboticrover_pi3`
+valida seus envelopes e prazos em `protocol.py`; seus ACKs/estados físicos não
+usam o formato de saída legado do pacote `rover`.
 
 | Tópico | Sentido | type | QoS | Retained |
 |---|---|---|---|---|
 | `station/heartbeat` | Node-RED → Pi | `heartbeat` | 1 | não |
 | `rover/cmd/modo` | Node-RED → Pi | `mode_command` | 1 | não |
 | `rover/cmd/manual` | Node-RED → Pi | `manual_command` | 1 | não |
+| `rover/cmd/navigation` | Visão na estação → Pi | `navigation_command` | 0 para drive; 1 demais | não |
 | `rover/status` | Pi → Node-RED | `status` | 1 | sim (LWT) |
 | `rover/estado` | Pi → Node-RED | `state` | 1 | não |
 | `rover/telemetria` | Pi → Node-RED | `telemetry` | 1 | não |
@@ -63,3 +69,19 @@ O firmware do Arduino Mega, ponte H, servos e sensores reais **não estão integ
 Este fluxo de teste jamais deverá ser usado como substituto de intertravamento físico,
 watchdog no microcontrolador, validação de comandos no Arduino e parada de emergência.
 Os estados desta versão são apenas uma demonstração de protocolo, não automação de navegação.
+
+## Navegação AprilTag
+
+`navigation_command` usa `target`, `drive`, `stop`, `arrived` e `reset_visits`.
+A origem autorizada padrão é `station-navigation`. A Pi informa `search_id` como
+`navigation_session`; cada comando do ciclo exige `sequence` crescente, exceto
+`reset_visits`, permitido apenas em ESPERA. `drive` traz `phase`, `tag`,
+`left_pwm`, `right_pwm`, `frame_id` e `observed_at`; só atua em BUSCA/APROXIMACAO
+com heartbeat e imagem recentes, até o limite autônomo configurado na Pi.
+`arrived` exige também `distance_m` e só libera manual após confirmação de parada.
+
+A validade de drive/arrived é 300 ms, a lease máxima é 250 ms e a idade da
+observação é limitada a 350 ms. Quadros não podem ser reutilizados para renovar
+movimento. Fonte, retained, fase/ciclo, sequência, prazo e limites são verificados
+em `protocol.py`/`rover_navigation.py`; o JSON Schema documenta a forma, não essas
+condições temporais. A ponte da competição preserva QoS 0 de drive.

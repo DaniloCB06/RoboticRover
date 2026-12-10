@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://roboticrover.local/contracts/v1/messages.schema.json",
-  "title": "RoboticRover MQTT v1 — somente simulação",
+  "title": "RoboticRover MQTT v1 — simulador legado e navegação AprilTag",
   "type": "object",
   "properties": {
     "version": {
@@ -17,7 +17,7 @@
       "maxLength": 64
     },
     "simulated": {
-      "const": true
+      "type": "boolean"
     },
     "type": {
       "enum": [
@@ -29,7 +29,8 @@
         "mode_command",
         "manual_command",
         "ack",
-        "heartbeat"
+        "heartbeat",
+        "navigation_command"
       ]
     },
     "data": {
@@ -553,6 +554,206 @@
             "session_id"
           ],
           "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "navigation_command"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "command_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "search_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "action": {
+              "enum": [
+                "target",
+                "drive",
+                "stop",
+                "arrived",
+                "reset_visits"
+              ]
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 300
+            },
+            "expires_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "sequence": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "tag": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "phase": {
+              "enum": [
+                "BUSCA",
+                "APROXIMACAO"
+              ]
+            },
+            "frame_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "observed_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "distance_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "left_pwm": {
+              "type": "integer",
+              "minimum": -255,
+              "maximum": 255
+            },
+            "right_pwm": {
+              "type": "integer",
+              "minimum": -255,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "command_id",
+            "search_id",
+            "action",
+            "duration_ms",
+            "expires_at"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "target",
+                      "drive",
+                      "stop",
+                      "arrived"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "sequence"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "target",
+                      "arrived"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "tag"
+                ],
+                "properties": {
+                  "tag": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "drive",
+                      "arrived"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "frame_id",
+                  "observed_at"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "drive"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "phase",
+                  "left_pwm",
+                  "right_pwm"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "arrived"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "distance_m"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "navigation_command"
+          }
+        }
+      },
+      "then": {},
+      "else": {
+        "properties": {
+          "simulated": {
+            "const": true
+          }
         }
       }
     }

@@ -162,6 +162,7 @@ for port, kind in ((8080, socket.SOCK_STREAM), (5002, socket.SOCK_DGRAM)):
 camera = Path("/dev/v4l/by-id/usb-Generic_USB2.0_PC_CAMERA-video-index0").exists()
 print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "missing": missing,
                   "mission_events": mission_events,
+                  "station_navigation": getattr(__import__('roboticrover_pi3.rover_navigation', fromlist=['STATION_NAVIGATION_SUPPORTED']), 'STATION_NAVIGATION_SUPPORTED', False) if mission_events else False,
                   "speed_controls": speed_controls,
                   "integrated_controls": integrated_controls,
                   "station_clock": bool(getattr(__import__('roboticrover_pi3.station_clock',fromlist=['supports_raw_clock']),'supports_raw_clock',False)) if importlib.util.find_spec('roboticrover_pi3.station_clock') is not None else False,
@@ -373,6 +374,8 @@ class Launcher:
         info = json.loads(result.stdout)
         if not info.get("mission_events"):
             raise RuntimeError("Atualize o código apps/rover/roboticrover_pi3 na Pi: falta a integração de missão/manual/publicação.")
+        if not info.get('station_navigation'):
+            raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi antes de iniciar: falta o seguidor AprilTag comandado pela estação.')
         if info["missing"]:
             raise RuntimeError("Faltam módulos na Pi: " + ", ".join(info["missing"]))
         if not info.get("speed_controls"):
@@ -823,7 +826,9 @@ def main():
         select_wifi_only(args, mode)
         return
     from roboticrover_pi3.motors import MotorConfig
+    from roboticrover_pi3.navigation import NavigationConfig
     try:
+        NavigationConfig.from_env()
         MotorConfig(backend=args.motor_backend, port=args.serial_port, pwm=args.motor_pwm,
                     firmware=args.motor_firmware, ramp_pwm_per_sec=args.motor_ramp,
                     servo_deg_per_sec=int(os.getenv('SERVO_MAX_DEG_PER_SEC','90')),
@@ -924,6 +929,10 @@ def main():
                                       MOTOR_INVERT_RIGHT="1" if args.invert_right else "0",
                                       NAVIGATION_SOURCE=os.getenv("NAVIGATION_SOURCE", "station-navigation"),
                                       STATION_SOURCE=os.getenv("STATION_SOURCE", "station-nodered"))
+            for key, default in (('NAVIGATION_CLEARANCE_M', '.10'), ('NAVIGATION_UNCERTAINTY_M', '.08'),
+                                 ('NAVIGATION_MAX_PWM', '90'), ('NAVIGATION_MIN_PWM', '60'),
+                                 ('NAVIGATION_TURN_PWM', '65')):
+                remote_environment[key] = os.getenv(key, default)
             try:
                 launcher.start_remote(remote, remote_environment)
             except RemoteSessionError as exc:

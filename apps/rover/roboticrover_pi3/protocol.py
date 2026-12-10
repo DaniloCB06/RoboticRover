@@ -152,8 +152,8 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
                 raise ValueError("operator_override deve ser booleano")
         elif topic == "rover/cmd/navigation":
             action = data.get("action")
-            if action not in {"target", "arrived", "reset_visits"}:
-                raise ValueError("evento de missão inválido; navegação física ainda não implementada")
+            if action not in {"target", "arrived", "reset_visits", "drive", "stop"}:
+                raise ValueError("evento de navegação inválido")
             if not isinstance(data.get("search_id"), str) or not data["search_id"]:
                 raise ValueError("sessão de busca ausente")
             tag = data.get("tag")
@@ -163,6 +163,23 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
                 raise ValueError("AprilTag obrigatória")
             if type(data.get("duration_ms")) is not int or not 0 < data["duration_ms"] <= 300:
                 raise ValueError("prazo de navegação inválido")
+            if action != 'reset_visits' and (type(data.get('sequence')) is not int or data['sequence'] <= 0):
+                raise ValueError('sequência de navegação inválida')
+            if action in {'drive', 'arrived'}:
+                if type(data.get('frame_id')) is not int or data['frame_id'] <= 0:
+                    raise ValueError('quadro de navegação inválido')
+                observed = parse_time(data.get('observed_at'))
+                if not 0 <= (current - observed).total_seconds() <= .35:
+                    raise ValueError('observação de navegação vencida')
+            if action == 'drive':
+                if data.get('phase') not in {'BUSCA', 'APROXIMACAO'}:
+                    raise ValueError('fase de navegação inválida')
+                if any(type(data.get(k)) is not int or not -255 <= data[k] <= 255
+                       for k in ('left_pwm', 'right_pwm')):
+                    raise ValueError('PWM de navegação inválido')
+            if action == 'arrived' and (type(data.get('distance_m')) not in (int, float)
+                    or not math.isfinite(data['distance_m']) or data['distance_m'] <= 0):
+                raise ValueError('distância de chegada inválida')
         else:
             speed_percentages(data)
             if data.get("target", "rover") not in ("rover", "manipulator"):

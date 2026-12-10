@@ -87,11 +87,13 @@ nas trocas de fase ou conexão.
 
 O dropdown seleciona a peça desejada para a próxima busca. Três quadros consistentes confirmam o artefato e habilitam a publicação. O cartão **Estado atual** mostra o objeto em verde como **Desejada** ou em vermelho como **Indesejável**. A última peça confirmada fica salva em disco e outra classe reconhecida substitui esse resultado, habilitando nova publicação. O botão publica uma cópia da identificação salva; sair do manual sem publicar solicita o envio automaticamente quando houver identificação válida. Mensagens anteriormente solicitadas preservam seus dados.
 
-No modo competição, a estação publica `rover/<id>/detection` com QoS 1 e sem retain, preservando solicitações pendentes em disco. No modo local, registra sem enviar ao professor. A busca física e a aproximação não estão implementadas; os eventos de alvo/chegada e a lista persistente de visitadas estão preparados para a futura integração `tag25h9`. Os scripts de bancada abaixo permanecem separados desse fluxo.
+No modo competição, a estação publica `rover/<id>/detection` com QoS 1 e sem retain, preservando solicitações pendentes em disco. No modo local, registra sem enviar ao professor. A busca e a aproximação `tag25h9` rodam na estação: selecionam a mais próxima não visitada, enviam PWM limitado à Pi e liberam o manual após confirmar a chegada. Os limites estão em [Navegação AprilTag](../docs/NAVEGACAO_APRILTAG.md). Os scripts de bancada abaixo permanecem separados desse fluxo.
 
 Dependências, classes, tópico de chegada e roteiro manual estão em [INICIA_COMUNICACAO.md](../docs/INICIA_COMUNICACAO.md#missão-identificação-manual-e-publicação).
 
-## Módulo `vision/seguidor_apriltag_pi3.py`
+## Protótipo legado `vision/seguidor_apriltag_pi3.py`
+
+Este script não é usado pelo iniciador. Ele abre câmera/serial diretamente e emite texto `esq,dir`, incompatível com o firmware integrado RR2. O fluxo atual usa `station_navigation.py` e `navigation.py` na estação, com `rover_navigation.py` na Pi. Não execute este protótipo junto da aplicação. Os valores abaixo pertencem ao protótipo, não ao seguidor integrado.
 
 Implementa o controlador proporcional de aproximação e a cinemática inversa diferencial validados em simulação, integrados com a máquina de estados do Rover (`APROXIMACAO` → `AGUARDANDO_PEGA` via `approach_completed()`).
 

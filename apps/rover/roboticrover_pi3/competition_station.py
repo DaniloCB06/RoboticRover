@@ -74,13 +74,14 @@ class CompetitionStation:
         if not suffix or msg.retain or not self.remote.is_connected():
             return
         try:
-            read_packet(msg.topic, msg.payload)
+            packet = read_packet(msg.topic, msg.payload)
         except ValueError:
             return
         props = Properties(PacketTypes.PUBLISH)
-        props.MessageExpiryInterval = 2
+        steering = suffix == 'navigation' and packet.data['action'] == 'drive'
+        props.MessageExpiryInterval = 1 if steering else 2
         self.remote.publish(self.arena.topic("cmd/rr/" + suffix), msg.payload,
-                            qos=0 if suffix == "heartbeat" else 1, properties=props)
+                            qos=0 if suffix == "heartbeat" or steering else 1, properties=props)
 
     def _remote_message(self, client, userdata, msg):
         if msg.topic == self.arena.topic("status"):

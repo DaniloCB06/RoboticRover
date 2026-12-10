@@ -311,10 +311,12 @@ class StationMission:
         if not self.mqtt.is_connected():
             return
         now = datetime.now(timezone.utc)
+        short = reference['action'] in {'drive', 'arrived'}
         data = {"command_id": str(uuid.uuid4()), "search_id": self.navigation_session or "reset",
-                "duration_ms": 300, "expires_at": (now + timedelta(seconds=5)).isoformat(), **reference}
+                "duration_ms": self.navigation_config.lease_ms,
+                "expires_at": (now + timedelta(seconds=.30 if short else 2)).isoformat(), **reference}
         properties = Properties(PacketTypes.PUBLISH)
-        properties.MessageExpiryInterval = 5
+        properties.MessageExpiryInterval = 1 if short else 2
         self.mqtt.publish("rover/cmd/navigation", envelope("navigation_command", data, False,
             source=os.getenv("NAVIGATION_SOURCE", "station-navigation")),
             qos=0 if reference["action"] == "drive" else 1, retain=False, properties=properties)
@@ -336,7 +338,10 @@ class StationMission:
         return {"detection": detection, "desired_artifact": self.desired_artifact,
                 "search_desired": self.search_desired, "target_tag": self.target_tag,
                 "visited_tags": sorted(self.visited_tags), "navigation_error": self.navigation_error,
-                "navigation_implemented": False, "tag_family": self.tag_family,
+                "navigation_implemented": True, "tag_family": self.tag_family,
+                "navigation_status": self.navigation_status,
+                "navigation_stop_distance_m": self.navigation_config.stop_distance_m,
+                "navigation_max_pwm": self.navigation_config.max_pwm,
                 "publications": [{key: value for key, value in record.items() if key != "mid"}
                                  for record in list(self.outbox.values())[-16:]],
                 "tags": None}

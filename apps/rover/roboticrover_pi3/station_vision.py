@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -24,6 +24,7 @@ from .competition_video import NoRedirect
 from .protocol import envelope, parse_time
 from .station_mission import StationMission
 from .station_apriltag import AprilTagDetector
+from .station_navigation import StationNavigation
 
 LOG = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
@@ -31,7 +32,7 @@ MAX_FRAME_AGE = 1.5
 MAX_ROVER_AGE = 7.0
 
 
-class StationVision(StationMission):
+class StationVision(StationNavigation, StationMission):
     def __init__(self, camera_url, model_path, confidence, device, *, arena=None, labels=None):
         self.camera_url = camera_url
         self.model_path = model_path
@@ -76,6 +77,7 @@ class StationVision(StationMission):
         self.mqtt.on_disconnect = self.on_disconnect
         self.mqtt.on_message = self.on_message
         self._init_mission()
+        self._init_station_navigation()
 
     def apriltag_allowed(self):
         return self.mode in {"BUSCA", "APROXIMACAO"} and self.online and time.monotonic() - self.last_rover < MAX_ROVER_AGE
@@ -97,6 +99,7 @@ class StationVision(StationMission):
         self.latest = None
         self.candidate = []
         self.tag_result = None
+        self._reset_station_navigation()
 
     def on_server_connect(self, client, userdata, flags, reason, properties):
         with self.lock:
@@ -250,6 +253,8 @@ class StationVision(StationMission):
                     if boxes is not None and self.apriltag_eligible() and generation == self.generation:
                         self.apriltag_error = None
                         self.tag_result = {"frame_id": frame[0], "received_at": frame[1],
+                                           "observed_at": (datetime.now(timezone.utc) - timedelta(
+                                               seconds=time.monotonic() - frame[1])).isoformat(),
                                            "width": frame[2].width, "height": frame[2].height,
                                            "inference_ms": round((time.monotonic() - started) * 1000), "boxes": boxes}
             except Exception as exc:
@@ -268,6 +273,12 @@ class StationVision(StationMission):
                 with self.lock:
                     self.apriltag_loading = False
             await asyncio.sleep(.03)
+
+    async def navigate(self, stopped):
+        while not stopped.is_set():
+            with self.lock:
+                self.navigation_step()
+            await asyncio.sleep(.04)
 
     def load_model(self):
         if self.model is None:
@@ -507,7 +518,7 @@ async def run(vision, port):
         vision.remote.connect_async(vision.arena.host, vision.arena.port, keepalive=5)
         vision.remote.loop_start()
     tasks = [asyncio.create_task(vision.receive(stopped)), asyncio.create_task(vision.infer(stopped)),
-             asyncio.create_task(vision.infer_apriltags(stopped))]
+             asyncio.create_task(vision.infer_apriltags(stopped)), asyncio.create_task(vision.navigate(stopped))]
     stop_task = asyncio.create_task(stopped.wait())
     try:
         done, _ = await asyncio.wait([stop_task, *tasks], return_when=asyncio.FIRST_COMPLETED)
