@@ -21,6 +21,14 @@ class MotorError(RuntimeError):
     pass
 
 
+class MotionExpired(MotorError):
+    """The current reference expired; the serial link itself remains usable."""
+
+
+class WatchdogDisarmed(MotorError):
+    """The Mega expired the previous reference before a new WHEELS frame."""
+
+
 @dataclass(frozen=True)
 class MotorConfig:
     backend: str = "simulation"
@@ -187,7 +195,7 @@ class SerialMotors:
         except Exception as exc:
             self._fail(exc)
 
-    def _request(self, operation, a=0, b=0, ttl=0):
+    def _request(self, operation, a=0, b=0, ttl=0, *, watchdog_retry=False):
         if self.serial is None or self.fault:
             raise MotorError(self.fault or "serial não iniciada")
         try:
@@ -207,6 +215,9 @@ class SerialMotors:
                     continue
                 if op not in ('ACK', 'NACK'):
                     continue
+                if watchdog_retry and self.version=='RR2' and operation=='WHEELS' and op=='NACK' and code==2 and armed==0:
+                    self.armed=False; self.deadline=0; self.left=self.right=0
+                    raise WatchdogDisarmed('Mega desarmou a referência anterior pelo watchdog')
                 expected_armed = 1 if operation in ("ARM", "WHEELS") else (int(self.armed) if operation in ('STATE', 'CAPS', 'SRATE', 'RAMP') else 0)
                 valid_armed = armed in (0,1) if operation=='STATE' else armed == expected_armed
                 if op != "ACK" or code != OPCODES[operation] or not valid_armed:
@@ -214,6 +225,8 @@ class SerialMotors:
                 self.armed = bool(armed)
                 return received
             raise MotorError("timeout esperando ACK do Mega")
+        except WatchdogDisarmed:
+            raise
         except Exception as exc:
             self._fail(exc)
 
@@ -235,64 +248,51 @@ class SerialMotors:
         raise MotorError(self.fault) from exc
 
     def move(self, action, duration_ms, *, linear_speed_pct=DEFAULT_SPEED_PCT, angular_speed_pct=DEFAULT_SPEED_PCT):
-        if self.fault:
-            raise MotorError(self.fault)
         linear, angular = drive_vector(action, linear_speed_pct=linear_speed_pct, angular_speed_pct=angular_speed_pct)
-        left, right = linear - angular, linear + angular
-        ttl = min(self.config.lease_ms, duration_ms)
-        if ttl < 1:
-            raise MotorError("comando já expirado")
-        started = self.clock()
-        left = round(left * self.config.pwm * (-1 if self.config.invert_left else 1))
-        right = round(right * self.config.pwm * (-1 if self.config.invert_right else 1))
-        if left == 0 and right == 0:
-            self.stop()
-            return
-        if self.version == 'RR1' and (self.left * left < 0 or self.right * right < 0):
-            self.stop()
-            self.sleep(.05)  # Intervalo provisório de bancada; medir sob carga.
-        if not self.armed:
-            self._request("ARM")
-        # O tempo gasto esperando ARM também consome a validade da referência.
-        ttl -= int((self.clock() - started) * 1000)
-        if ttl < 1:
-            self.stop()
-            raise MotorError("comando expirou durante o rearme")
-        self.deadline = started + min(self.config.lease_ms, duration_ms) / 1000
-        self._request("WHEELS", left, right, ttl)
-        self.left, self.right = left, right
+        left = round((linear-angular)*self.config.pwm*(-1 if self.config.invert_left else 1))
+        right = round((linear+angular)*self.config.pwm*(-1 if self.config.invert_right else 1))
+        self._drive_pwm(left, right, duration_ms)
 
     def set_wheels(self, left, right, duration_ms):
-        """Envia PWM direto para cada roda (usado pelo seguidor de AprilTag)."""
+        limit = self.config.pwm
+        left = max(-limit, min(limit, int(left)))*(-1 if self.config.invert_left else 1)
+        right = max(-limit, min(limit, int(right)))*(-1 if self.config.invert_right else 1)
+        self._drive_pwm(left, right, duration_ms)
+
+    def _drive_pwm(self, left, right, duration_ms):
         if self.fault:
             raise MotorError(self.fault)
-        limite = self.config.pwm  # limite seguro de bancada
-        left = max(-limite, min(limite, int(left)))
-        right = max(-limite, min(limite, int(right)))
-        if self.config.invert_left:
-            left = -left
-        if self.config.invert_right:
-            right = -right
-        if left == 0 and right == 0:
+        expires = self.clock()+min(self.config.lease_ms,duration_ms)/1000
+        if not left and not right:
             self.stop()
             return
-        ttl = min(self.config.lease_ms, duration_ms)
-        if ttl < 1:
-            raise MotorError("comando já expirado")
-        started = self.clock()
-        # Trocar de sentido exige parar antes (o Mega recusa inversão direta).
-        if self.version == 'RR1' and (self.left * left < 0 or self.right * right < 0):
+        # Account for expiry even if the MQTT callback runs before the periodic tick.
+        if self.armed and self.deadline and self.deadline-self.clock()<=.04:
             self.stop()
-            self.sleep(.05)
-        if not self.armed:
-            self._request("ARM")
-        ttl -= int((self.clock() - started) * 1000)
-        if ttl < 1:
-            self.stop()
-            raise MotorError("comando expirou durante o rearme")
-        self.deadline = started + min(self.config.lease_ms, duration_ms) / 1000
-        self._request("WHEELS", left, right, ttl)
-        self.left, self.right = left, right
+        if self.version=='RR1' and (self.left*left<0 or self.right*right<0):
+            self.stop(); self.sleep(.05)
+        for attempt in range(2):
+            if expires-self.clock()<=.04:
+                self.stop()
+                raise MotionExpired('Referência expirou antes de chegar ao Mega')
+            if not self.armed:
+                self._request('ARM')
+            ttl=int((expires-self.clock())*1000)
+            if ttl<=0:
+                self.stop()
+                raise MotionExpired('Referência expirou durante o rearme')
+            self.deadline=expires
+            try:
+                self._request('WHEELS',left,right,ttl,watchdog_retry=attempt==0)
+            except WatchdogDisarmed:
+                self.stop()
+                continue  # Only the same still-valid command can rearm, once.
+            if self.clock()>=expires:
+                self.stop()
+                raise MotionExpired('Referência expirou durante a confirmação')
+            self.left,self.right=left,right
+            return
+        raise MotorError('Mega não confirmou referência após rearme')
 
     def stop(self):
         self.deadline = 0
@@ -306,6 +306,7 @@ class SerialMotors:
         low, high = self.config.servo_limits[joint-1]
         if not low <= angle_deg <= high:
             raise MotorError('Ângulo fora dos limites configurados para a junta')
+        expires = self.clock()+min(duration_ms,self.config.lease_ms)/1000
         if self.armed or self.left or self.right:
             self.stop()
         if not 0 < speed_pct <= 100:
@@ -318,19 +319,20 @@ class SerialMotors:
             known = self.feedback.get(('ANGLE', joint))
             if known and known[0] is not None:
                 raise MotorError('Referência já definida; use o movimento gradual da junta')
+            if expires-self.clock()<=.04:
+                raise MotionExpired('Referência inicial expirou antes do envio')
             self._request('SINIT', joint, round(angle_deg*10))
             self.feedback[('ANGLE', joint)] = (angle_deg, self.clock())
         else:
             known = self.feedback.get(('ANGLE', joint))
             if not known or known[0] is None:
                 raise MotorError('Defina a referência de S1/S2 ou aguarde o retorno da ArbotiX em S3/S4')
-            started = self.clock()
             self._request('SRATE', joint, max(1, round(self.config.servo_deg_per_sec*speed_pct/10)))
-            ttl = min(duration_ms, self.config.lease_ms)-int((self.clock()-started)*1000)
+            ttl = int((expires-self.clock())*1000)
             if ttl <= 0:
                 self.stop()
-                raise MotorError('Comando do braço expirou antes do envio')
-            self.deadline = started+min(duration_ms,self.config.lease_ms)/1000
+                raise MotionExpired('Comando do braço expirou antes do envio')
+            self.deadline = expires
             self._request('SERVO', joint, round(angle_deg*10), ttl)
         self.servo_targets[joint] = angle_deg
 

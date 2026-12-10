@@ -260,6 +260,9 @@
             },
             "hardware": {
               "type": "object"
+            },
+            "clock": {
+              "type": "object"
             }
           },
           "required": [

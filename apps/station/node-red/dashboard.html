@@ -522,7 +522,7 @@
         if(state.source&&state.source!==packet.source){state.manualEnabled=false;state.mode=null;state.hardware=null;state.hardwareTime=0;clearPending('A fonte do Rover mudou.');}
         state.source=packet.source;state.online=d.online===true;state.lastStatus=Date.now();state.fresh=!historical&&Math.abs(Date.now()-timestamp)<7000;
         $('roverStatus').textContent=state.online?'Rover: online':'Rover: offline';$('roverStatus').className='status '+(state.online?'online':'offline');
-        $('executionLabel').textContent=(d.motor_backend==='serial'?'Tração USB · movimento físico não medido':packet.simulated?'Simulador':'Cliente conectado · atuação não confirmada')+' · '+packet.source;
+        $('executionLabel').textContent=(d.motor_backend==='serial'?'Controle USB · movimento físico não medido':d.motor_backend==='simulation'?'SIMULAÇÃO · comandos não acionam os motores':packet.simulated?'Simulador':'Cliente conectado · atuação não confirmada')+' · '+packet.source;
         if(!state.online){state.manualEnabled=false;clearPending('Rover desconectado.');}
         addEvent(packet,'status',state.online?'Rover conectado':'Rover desconectado',state.online?'info':'warn');
       }else if(packet.type==='state'){

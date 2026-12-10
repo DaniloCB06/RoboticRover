@@ -141,9 +141,35 @@ Pi ou da rede. Consultas de telemetria e configurações de rampa não renovam
 movimentos. O cliente usa 300 ms e a dashboard renova enquanto o operador segura.
 CRC inválido, frame excessivo ou comando rejeitado desarmam a atuação.
 
+### Relógios da estação e da Pi
+
+O iniciador sincroniza uma referência de tempo por SSH antes de iniciar os
+processos remotos e novamente a cada reconexão. A Pi ancora o horário da estação
+em `CLOCK_MONOTONIC_RAW`, sem alterar o relógio do sistema e sem depender de
+internet/NTP. Assim, diferenças entre os relógios não expiram artificialmente
+os comandos. A incerteza medida é descontada do prazo de forma conservadora;
+uma incerteza acima de 100 ms impede a inicialização dessa sessão.
+
+O terminal mostra `Tempo Mac–Pi sincronizado...`; o status expõe a origem da
+referência e a incerteza. Mensagens realmente expiradas continuam rejeitadas e
+agora recebem ACK negativo `command_expired_before_rover`, em vez de ficar sem
+resposta. A validade dos movimentos e o watchdog do Mega não foram ampliados.
+
+Se o watchdog já desarmou a referência anterior, uma nova referência ainda
+válida pode fazer um único rearme, consumindo o tempo restante do próprio
+comando. Um comando vencido não é renovado e não bloqueia permanentemente uma
+serial saudável; falhas reais de serial continuam gerando `MOTOR_SERIAL_FAULT`.
+
 ## Verificação desta entrega
 
 Firmware compilado para Mega 2560 com Arduino AVR Boards 1.8.6 e Servo 1.3.0.
-Não houve upload, acionamento de atuadores nem execução de testes. A montagem,
-os sentidos, limites mecânicos, encoders e o tempo real de parada permanecem
-para validação manual quando o hardware estiver conectado.
+A compilação original não realizou upload nem acionou atuadores. Em
+10/12/2026, o operador confirmou a operação manual dos motores das rodas e
+dos servos do braço pela dashboard, com Mega e ArbotiX conectados à Pi.
+Não foram criados nem executados testes automatizados.
+
+A correção de sincronização e rearme foi instalada na Pi, com os seis arquivos
+da atualização conferidos por SHA-256. Esta correção não altera o firmware:
+não é necessário regravar o Mega nem a ArbotiX. A estação deve usar o iniciador
+atualizado; uma instalação nova da Pi precisa também dos módulos atualizados
+de `apps/rover/roboticrover_pi3` e do contrato de mensagens.

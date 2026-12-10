@@ -18,8 +18,9 @@ from dotenv import load_dotenv
 from .config import Config
 from .controller import SimulatedController
 from .protocol import MAX_PAYLOAD_BYTES, envelope, read_packet
-from .protocol import parse_time, speed_percentages, servo_parameters
-from .motors import MotorError, MotorConfig, configured_motors
+from .protocol import parse_time, speed_percentages, servo_parameters, CommandExpired
+from .station_clock import station_now, clock_status
+from .motors import MotorError, MotionExpired, MotorConfig, configured_motors
 from .rover_navigation import RoverNavigation
 
 LOG = logging.getLogger("roboticrover.pi3")
@@ -107,6 +108,7 @@ class RoverMqtt(RoverNavigation):
             "motor_backend": "serial" if self.motors else "simulation",
             "uptime_seconds": int(time.monotonic() - self._started),
             'hardware': self._hardware_snapshot(),
+            'clock': clock_status(),
             **self._navigation_fields(),
         }, simulated=False)
 
@@ -178,6 +180,13 @@ class RoverMqtt(RoverNavigation):
             return
         try:
             packet = read_packet(topic, payload)
+        except CommandExpired as exc:
+            if not retained and exc.source == os.getenv('STATION_SOURCE','station-nodered'):
+                self._publish('rover/cmd/ack','ack',{'command_id':exc.command_id,'accepted':False,
+                              'reason':'command_expired_before_rover','state':self.controller.state,
+                              'execution':'not_dispatched'},simulated=self.motors is None)
+            LOG.warning('Mensagem ignorada em %s: %s',topic,exc)
+            return
         except ValueError as exc:
             LOG.warning("Mensagem ignorada em %s: %s", topic, exc)
             return
@@ -250,12 +259,13 @@ class RoverMqtt(RoverNavigation):
             if not self.controller.manual_authorized or self.controller.state != "CAPTURA_MANUAL":
                 self.motors.stop()
                 return replace(decision, accepted=False, execution="not_dispatched", reason="manual_authorization_required")
-            remaining = int((parse_time(data["expires_at"]) - datetime.now(timezone.utc)).total_seconds() * 1000)
+            current_wall = station_now(deadline=True)
+            remaining = int((parse_time(data["expires_at"]) - current_wall).total_seconds() * 1000)
             # Não reproduzir direções antigas de uma fila TCP/MQTT, mesmo se
             # um cliente antigo der expires_at de vários segundos ao movimento.
             if packet.issued_at is not None:
                 fresh_until = packet.issued_at + timedelta(milliseconds=min(500, data["duration_ms"]))
-                remaining = min(remaining, int((fresh_until - datetime.now(timezone.utc)).total_seconds() * 1000))
+                remaining = min(remaining, int((fresh_until - current_wall).total_seconds() * 1000))
             if remaining <= 0:
                 self.motors.stop()
                 return replace(decision, accepted=False, execution="not_dispatched", reason="command_expired_before_serial")
@@ -270,6 +280,8 @@ class RoverMqtt(RoverNavigation):
                 return replace(decision, execution='mega_accepted', reason='mega_servo_reference_accepted')
             self.motors.move(data["action"], min(data["duration_ms"], remaining), **speed_percentages(data))
             return replace(decision, execution="mega_accepted", reason="mega_pwm_accepted_no_motion_feedback")
+        except MotionExpired:
+            return replace(decision, accepted=False, execution='not_dispatched', reason='command_expired_before_serial')
         except MotorError as exc:
             self._motor_fault(exc)
             return replace(decision, accepted=False, state="SEGURO_ESPERA", execution="failed", reason="motor_serial_fault")

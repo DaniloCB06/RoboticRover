@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 import paho.mqtt.client as mqtt
 from dotenv import find_dotenv, load_dotenv
+from .station_clock import epoch_seconds
 
 TEAM_TOPICS = frozenset({"status", "state", "mode", "battery", "detection", "mission"})
 # "dados" anticipates the professor's next contract revision, as requested by the team.
@@ -75,7 +76,7 @@ class Arena:
 
 
 def epoch_ms():
-    return time.time_ns() // 1_000_000
+    return int(epoch_seconds() * 1000)
 
 
 def number(value, lower, upper=None):

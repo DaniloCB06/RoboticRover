@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import select
 import shlex
 import shutil
 import signal
@@ -24,6 +25,16 @@ ROOT = Path(__file__).resolve().parent
 PYTHON = ROOT / ".venv/bin/python"
 RUNTIME = ROOT / ".runtime"
 REMOTE_LEASE_SECONDS = 45
+
+REMOTE_CLOCK = r'''
+import json,sys,time
+from pathlib import Path
+boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+print('ready',flush=True)
+for line in sys.stdin:
+    if line.strip()=='ping':
+        print(json.dumps({'epoch':time.time(),'monotonic':time.clock_gettime(time.CLOCK_MONOTONIC_RAW),'boot_id':boot}),flush=True)
+'''
 
 REMOTE_RUNNER = r'''
 import fcntl, json, os, signal, subprocess, sys, threading, time
@@ -153,6 +164,7 @@ print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "m
                   "mission_events": mission_events,
                   "speed_controls": speed_controls,
                   "integrated_controls": integrated_controls,
+                  "station_clock": bool(getattr(__import__('roboticrover_pi3.station_clock',fromlist=['supports_raw_clock']),'supports_raw_clock',False)) if importlib.util.find_spec('roboticrover_pi3.station_clock') is not None else False,
                   "serial_available": importlib.util.find_spec('serial') is not None,
                   "serial_ports": [str(p) for p in Path('/dev/serial/by-id').glob('*')],
                   "requested_serial_exists": len(__import__('sys').argv)>2 and Path(__import__('sys').argv[2]).exists(),
@@ -305,6 +317,8 @@ class Launcher:
             raise RuntimeError("Atualize todo apps/rover/roboticrover_pi3 na Pi: o cliente instalado ainda não aplica os sliders de velocidade linear/angular.")
         if not info.get('integrated_controls'):
             raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta o controle integrado de rodas e servos RR2.')
+        if not info.get('station_clock'):
+            raise RuntimeError('Atualize os módulos da Pi: falta a referência de tempo sincronizada com a estação.')
         if self.args.motor_backend == 'serial':
             if not info.get('serial_available'):
                 raise RuntimeError('Instale pyserial na venv da Pi antes de usar o backend serial.')
@@ -425,7 +439,59 @@ class Launcher:
                     time.sleep(.1)
             raise RuntimeError(f"{name} não abriu a porta {port} a tempo.")
 
+    def synchronize_clock(self):
+        python = self.args.pi_dir + '/apps/rover/.venv/bin/python'
+        process = subprocess.Popen(self.ssh()+[shlex.join([python,'-u','-c',REMOTE_CLOCK])],
+                                   stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        def receive(timeout):
+            deadline=time.monotonic()+timeout
+            data=bytearray()
+            while time.monotonic()<deadline:
+                if not select.select([process.stdout],[],[],max(0,deadline-time.monotonic()))[0]:
+                    break
+                part=os.read(process.stdout.fileno(),1024)
+                if not part:
+                    raise RemoteSessionError('SSH encerrou durante sincronização de tempo.')
+                data.extend(part)
+                if len(data)>4096:
+                    raise RemoteSessionError('Resposta de tempo inválida.')
+                if b'\n' in data:
+                    return bytes(data).split(b'\n',1)[0].decode('ascii')
+            raise RemoteSessionError('Sem resposta da Pi para sincronização de tempo.')
+        try:
+            if receive(5)!='ready':
+                raise RemoteSessionError('A Pi não confirmou a sincronização de tempo.')
+            samples=[]
+            for _ in range(5):
+                epoch=time.time(); started=time.monotonic()
+                process.stdin.write(b'ping\n'); process.stdin.flush()
+                reply=json.loads(receive(3)); elapsed=time.monotonic()-started
+                if abs((time.time()-epoch)-elapsed)>.02:
+                    continue
+                samples.append((elapsed,epoch+elapsed/2,reply))
+            if not samples:
+                raise RemoteSessionError('Relógio do Mac mudou durante a sincronização; tente novamente.')
+            elapsed,epoch,reply=min(samples,key=lambda item:item[0])
+            if elapsed>.2:
+                raise RemoteSessionError('Rede com incerteza de tempo acima de 100 ms; não é possível validar movimentos curtos.')
+            print(f"Tempo Mac–Pi sincronizado: diferença de relógio {(reply['epoch']-epoch)*1000:+.1f} ms; incerteza ±{elapsed*500:.1f} ms.",flush=True)
+            return {'STATION_CLOCK_EPOCH':repr(epoch),'STATION_CLOCK_MONOTONIC':repr(reply['monotonic']),
+                    'STATION_CLOCK_UNCERTAINTY':repr(elapsed/2),'STATION_CLOCK_BOOT_ID':reply['boot_id'],
+                    'STATION_CLOCK_KIND':'raw'}
+        except (OSError,ValueError) as exc:
+            raise RemoteSessionError('Falha ao sincronizar tempo com a Pi: '+str(exc)) from exc
+        finally:
+            if process.stdin:
+                try: process.stdin.close()
+                except OSError: pass
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill(); process.wait()
+            process.stdout.close(); process.stderr.close()
+
     def start_remote(self, commands, environment):
+        environment = dict(environment, **self.synchronize_clock())
         self.remote_environment = environment
         self.remote_ready.clear()
         self.remote_stopped.clear()

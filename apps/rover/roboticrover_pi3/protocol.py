@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+from .station_clock import station_now
 
 VERSION = "1.0"
 MAX_PAYLOAD_BYTES = 4096
@@ -29,6 +30,12 @@ TOPICS = {
     "rover/cmd/navigation": "navigation_command",
     "station/heartbeat": "heartbeat",
 }
+
+
+class CommandExpired(ValueError):
+    def __init__(self, command_id, source):
+        super().__init__('comando expirado ou TTL excessivo')
+        self.command_id, self.source = command_id, source
 
 
 def speed_percentages(data):
@@ -60,7 +67,7 @@ def drive_vector(action, *, linear_speed_pct=DEFAULT_SPEED_PCT, angular_speed_pc
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    return station_now().isoformat(timespec="milliseconds")
 
 
 def envelope(event_type: str, data: Dict[str, Any], simulated: bool, source: str = "raspberry-pi3") -> str:
@@ -118,7 +125,7 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
     data = obj.get("data")
     if not isinstance(data, dict):
         raise ValueError("data inválida")
-    current = received_at or datetime.now(timezone.utc)
+    current = received_at or station_now(deadline=True)
     timestamp = parse_time(obj.get("timestamp"))
     # Rejeita replay grosseiro e relógio dessincronizado.
     age = (current - timestamp).total_seconds()
@@ -137,7 +144,7 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
         expiry = parse_time(data.get("expires_at"))
         seconds = (expiry - current).total_seconds()
         if seconds <= 0 or seconds > 10:
-            raise ValueError("comando expirado ou TTL excessivo")
+            raise CommandExpired(command_id, obj['source'])
         if topic == "rover/cmd/modo":
             if not isinstance(data.get("mode"), str) or data["mode"] not in MODES:
                 raise ValueError("modo desconhecido")
