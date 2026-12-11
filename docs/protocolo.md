@@ -190,3 +190,15 @@ publicação e o PUBACK é registrado separadamente da pontuação do juiz. Ao
 reiniciar com resultado de envio desconhecido, a aplicação marca a pendência
 como não confirmada e não a publica de novo automaticamente. No modo local,
 a identificação é registrada sem publicação externa.
+
+
+### Preparação do braço na BUSCA
+
+Estado/status do Rover incluem `search_pose_status` (`idle`, `positioning`,
+`ready`, `failed` ou `cancelled`), `search_pose_joint`, `search_pose_error` e
+`search_pose_targets`. O ciclo BUSCA inicia com `positioning`: S1=132,6°,
+S3=233,7°, S4=239,3°. A Pi rejeita `drive` e `target` com
+`search_pose_not_ready` até concluir a sequência. A estação aguarda o estado
+`ready` sem enviar STOP de navegação durante a preparação dos servos.
+Uma parada de navegação recebida nessa etapa cancela a preparação e libera
+manual com heartbeat válido; o timeout nunca inicia as rodas.

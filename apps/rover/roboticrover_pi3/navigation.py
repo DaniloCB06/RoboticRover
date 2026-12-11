@@ -8,8 +8,8 @@ import os
 class NavigationConfig:
     clearance_m: float = .10
     uncertainty_m: float = .08
-    max_pwm: int = 90
-    min_pwm: int = 60
+    max_pwm: int = 160
+    min_pwm: int = 160
     turn_pwm: int = 65
     frame_age_s: float = .35
     lease_ms: int = 250
@@ -33,8 +33,8 @@ class NavigationConfig:
     def from_env(cls):
         return cls(clearance_m=float(os.getenv('NAVIGATION_CLEARANCE_M', '.10')),
                    uncertainty_m=float(os.getenv('NAVIGATION_UNCERTAINTY_M', '.08')),
-                   max_pwm=int(os.getenv('NAVIGATION_MAX_PWM', '90')),
-                   min_pwm=int(os.getenv('NAVIGATION_MIN_PWM', '60')),
+                   max_pwm=int(os.getenv('NAVIGATION_MAX_PWM', '160')),
+                   min_pwm=int(os.getenv('NAVIGATION_MIN_PWM', '160')),
                    turn_pwm=int(os.getenv('NAVIGATION_TURN_PWM', '65')))
 
     def wheels(self, tag):

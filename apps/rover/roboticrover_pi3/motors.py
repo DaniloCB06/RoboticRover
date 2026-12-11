@@ -16,6 +16,7 @@ from .servo_memory import ServoReferenceMemory
 MAX_FRAME = 128
 PWM_FULL_SCALE = 255
 DIRECT_PWM_CONTROL = True
+SERIAL_AUTO_RECOVERY = True
 DRIVE_POLARITY = -1  # Current Rover wiring: negative electrical PWM moves forward.
 OPCODES = {"HELLO": 1, "ARM": 2, "WHEELS": 3, "STOP": 4, "DISARM": 5,
            "CAPS": 6, "SERVO": 7, "STATE": 8, "SRATE": 9, "RAMP": 10, "SINIT": 11}
@@ -31,6 +32,10 @@ class MotionExpired(MotorError):
 
 class WatchdogDisarmed(MotorError):
     """The Mega expired the previous reference before a new WHEELS frame."""
+
+
+class CommandRejected(MotorError):
+    """A local/joint command failed while the USB connection is still usable."""
 
 
 @dataclass(frozen=True)
@@ -126,6 +131,14 @@ class SerialMotors:
         self.servo_memory = None
         self.restored_joints = set()
         self.firmware_pwm_max = None
+        self.servo_errors = {}
+
+    def new_connection(self):
+        # Retain the selected USB identity; never restore queued motion or ARM state.
+        connection = SerialMotors(self.config, serial_factory=self.factory,
+                                  clock=self.clock, sleep=self.sleep)
+        connection.port = self.port
+        return connection
 
     def snapshot(self):
         joints = {}
@@ -141,6 +154,7 @@ class SerialMotors:
                                                   'saved_estimate' if saved is not None else 'unknown'),
                              'measured_deg': measured[0] if measured else None,
                              'feedback_age_ms': round((self.clock()-measured[1])*1000) if measured else None,
+                             'error': self.servo_errors.get(i),
                              'limits_deg': list(self.config.servo_limits[i-1])}
         return {'backend': 'serial', 'protocol': self.version, 'port': self.port,
                 'connected': self.serial is not None and not self.fault, 'fault': self.fault,
@@ -168,6 +182,7 @@ class SerialMotors:
                     self.servo_memory.observe(a, b/10)
             elif op == 'AXPOS' and a >= 3 and 0 <= b <= 1023:
                 self.feedback[(op, a)] = (round(b*300/1023, 1), self.clock())
+                self.servo_errors.pop(a, None)
 
     def _read(self):
         value = self.serial.read(1)
@@ -250,6 +265,15 @@ class SerialMotors:
                 if watchdog_retry and self.version=='RR2' and operation=='WHEELS' and op=='NACK' and code==2 and armed==0:
                     self.armed=False; self.deadline=0; self.left=self.right=0
                     raise WatchdogDisarmed('Mega desarmou a referência anterior pelo watchdog')
+                if self.version == 'RR2' and operation in ('SERVO', 'SINIT') and op == 'NACK' and code == 4 and armed == 0:
+                    # This firmware response means unavailable position/reference for this joint.
+                    # The Mega has stopped outputs; it is still communicating correctly.
+                    self.armed = False
+                    self.deadline = 0
+                    self.left = self.right = 0
+                    self.servo_targets.clear()
+                    self.servo_errors[a] = f'Servo S{a} sem referência/retorno disponível; tente novamente quando voltar'
+                    raise CommandRejected(self.servo_errors[a])
                 expected_armed = 1 if operation in ("ARM", "WHEELS") else (int(self.armed) if operation in ('STATE', 'CAPS', 'SRATE', 'RAMP') else 0)
                 valid_armed = armed in (0,1) if operation=='STATE' else armed == expected_armed
                 if op != "ACK" or code != OPCODES[operation] or not valid_armed:
@@ -257,7 +281,7 @@ class SerialMotors:
                 self.armed = bool(armed)
                 return received
             raise MotorError("timeout esperando ACK do Mega")
-        except WatchdogDisarmed:
+        except (WatchdogDisarmed, CommandRejected):
             raise
         except Exception as exc:
             self._fail(exc)
@@ -267,6 +291,7 @@ class SerialMotors:
         self.deadline = 0
         self.left = self.right = 0
         self.armed = False
+        self.servo_targets.clear()
         if self.serial is not None:
             try:
                 self.serial.write(frame(self.session, min(self.sequence + 1, 0xFFFFFFFF), "DISARM", version=self.version))
@@ -356,10 +381,10 @@ class SerialMotors:
 
     def servo(self, joint, angle_deg, duration_ms, *, speed_pct=DEFAULT_SPEED_PCT, reference=False):
         if self.version != 'RR2':
-            raise MotorError('Controle do braço requer firmware integrado RR2')
+            raise CommandRejected('Controle do braço requer firmware integrado RR2')
         low, high = self.config.servo_limits[joint-1]
         if not low <= angle_deg <= high:
-            raise MotorError('Ângulo fora dos limites configurados para a junta')
+            raise CommandRejected('Ângulo fora dos limites configurados para a junta')
         expires = self.clock()+min(duration_ms,self.config.lease_ms)/1000
         if self.armed or self.left or self.right:
             self.stop()
@@ -369,10 +394,10 @@ class SerialMotors:
         if reference:
             self.stop()
             if joint not in (1, 2):
-                raise MotorError('AX-12 usa a referência lida pela ArbotiX')
+                raise CommandRejected('AX-12 usa a referência lida pela ArbotiX')
             known = self.feedback.get(('ANGLE', joint))
             if known and known[0] is not None:
-                raise MotorError('Referência já definida; use o movimento gradual da junta')
+                raise CommandRejected('Referência já definida; use o movimento gradual da junta')
             if expires-self.clock()<=.04:
                 raise MotionExpired('Referência inicial expirou antes do envio')
             self._request('SINIT', joint, round(angle_deg*10))
@@ -393,7 +418,7 @@ class SerialMotors:
                 self.restored_joints.add(joint)
                 known = self.feedback[('ANGLE', joint)]
             if not known or known[0] is None:
-                raise MotorError('Defina a referência de S1/S2 ou aguarde o retorno da ArbotiX em S3/S4')
+                raise CommandRejected('Defina a referência de S1/S2 ou aguarde o retorno da ArbotiX em S3/S4')
             self._request('SRATE', joint, max(1, round(self.config.servo_deg_per_sec*speed_pct/10)))
             ttl = int((expires-self.clock())*1000)
             if ttl <= 0:
@@ -402,6 +427,7 @@ class SerialMotors:
             self.deadline = expires
             self._request('SERVO', joint, round(angle_deg*10), ttl)
         self.servo_targets[joint] = angle_deg
+        self.servo_errors.pop(joint, None)
 
     def tick(self, current):
         stopped = False

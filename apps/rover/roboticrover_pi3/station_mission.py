@@ -25,6 +25,9 @@ class StationMission:
         self.target_tag = None
         self.visited_tags = set()
         self.navigation_session = None
+        self.search_pose_status = 'idle'
+        self.search_pose_joint = None
+        self.search_pose_error = None
         self.motor_backend = "simulation"
         self.tag_family = os.getenv("STATION_TAG_FAMILY", "tag25h9")
         self.tag_result = None
@@ -129,6 +132,10 @@ class StationMission:
             self.target_tag = tag if type(tag) is int and 0 <= tag <= 65535 else None
         if "navigation_session" in data:
             self.navigation_session = data["navigation_session"]
+        if data.get('search_pose_status') in {'idle', 'positioning', 'ready', 'failed', 'cancelled'}:
+            self.search_pose_status = data['search_pose_status']
+            self.search_pose_joint = data.get('search_pose_joint') if type(data.get('search_pose_joint')) is int and data['search_pose_joint'] in (1, 3, 4) else None
+            self.search_pose_error = data.get('search_pose_error')
         if "motor_backend" in data:
             self.motor_backend = data["motor_backend"]
         if kind == "status":
@@ -340,6 +347,8 @@ class StationMission:
                 "visited_tags": sorted(self.visited_tags), "navigation_error": self.navigation_error,
                 "navigation_implemented": True, "tag_family": self.tag_family,
                 "navigation_status": self.navigation_status,
+                "search_pose_status": self.search_pose_status, "search_pose_joint": self.search_pose_joint,
+                "search_pose_error": self.search_pose_error,
                 "navigation_stop_distance_m": self.navigation_config.stop_distance_m,
                 "navigation_max_pwm": self.navigation_config.max_pwm,
                 "publications": [{key: value for key, value in record.items() if key != "mid"}

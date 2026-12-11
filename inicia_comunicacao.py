@@ -163,12 +163,14 @@ camera = Path("/dev/v4l/by-id/usb-Generic_USB2.0_PC_CAMERA-video-index0").exists
 print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "missing": missing,
                   "mission_events": mission_events,
                   "station_navigation": getattr(__import__('roboticrover_pi3.rover_navigation', fromlist=['STATION_NAVIGATION_SUPPORTED']), 'STATION_NAVIGATION_SUPPORTED', False) if mission_events else False,
+                  "search_pose": getattr(__import__('roboticrover_pi3.rover_navigation', fromlist=['SEARCH_POSE_SUPPORTED']), 'SEARCH_POSE_SUPPORTED', False) if mission_events else False,
                   "speed_controls": speed_controls,
                   "integrated_controls": integrated_controls,
                   "station_clock": bool(getattr(__import__('roboticrover_pi3.station_clock',fromlist=['supports_raw_clock']),'supports_raw_clock',False)) if importlib.util.find_spec('roboticrover_pi3.station_clock') is not None else False,
                   "servo_reference_memory": importlib.util.find_spec('roboticrover_pi3.servo_memory') is not None,
                   "full_pwm_controls": getattr(__import__('roboticrover_pi3.motors',fromlist=['PWM_FULL_SCALE']),'PWM_FULL_SCALE',0) == 255,
                   "direct_pwm_controls": getattr(__import__('roboticrover_pi3.motors',fromlist=['DIRECT_PWM_CONTROL']),'DIRECT_PWM_CONTROL',False),
+                  "serial_auto_recovery": getattr(__import__('roboticrover_pi3.motors',fromlist=['SERIAL_AUTO_RECOVERY']),'SERIAL_AUTO_RECOVERY',False),
                   "serial_available": importlib.util.find_spec('serial') is not None,
                   "serial_ports": [str(p) for p in Path('/dev/serial/by-id').glob('*')],
                   "requested_serial_exists": len(__import__('sys').argv)>2 and Path(__import__('sys').argv[2]).exists(),
@@ -376,6 +378,8 @@ class Launcher:
             raise RuntimeError("Atualize o código apps/rover/roboticrover_pi3 na Pi: falta a integração de missão/manual/publicação.")
         if not info.get('station_navigation'):
             raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi antes de iniciar: falta o seguidor AprilTag comandado pela estação.')
+        if not info.get('search_pose'):
+            raise RuntimeError('Atualize os módulos da Pi: falta a preparação do braço antes de BUSCA.')
         if info["missing"]:
             raise RuntimeError("Faltam módulos na Pi: " + ", ".join(info["missing"]))
         if not info.get("speed_controls"):
@@ -391,14 +395,18 @@ class Launcher:
         if not info.get('direct_pwm_controls'):
             raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi: falta o PWM direto e a correção dos sentidos.')
         if self.args.motor_backend == 'serial':
+            if not info.get('serial_auto_recovery'):
+                raise RuntimeError('Atualize os módulos da Pi: falta a recuperação automática da serial e do controle manual.')
             if not info.get('serial_available'):
                 raise RuntimeError('Instale pyserial na venv da Pi antes de usar o backend serial.')
             ports = info.get('serial_ports', [])
             preferred = [p for p in ports if any(name in p.lower() for name in ('arduino','mega'))]
-            if self.args.serial_port == 'auto' and len(preferred or ports) != 1:
-                raise RuntimeError('Mega USB ausente ou porta ambígua. Use simulação até conectar ou informe --serial-port.')
+            if self.args.serial_port == 'auto' and len(preferred or ports) > 1:
+                raise RuntimeError('Porta do Mega ambígua; informe --serial-port.')
+            if self.args.serial_port == 'auto' and not (preferred or ports):
+                print('Aviso: Mega USB ausente; a aplicação iniciará e aguardará reconexão automática.', flush=True)
             if self.args.serial_port != 'auto' and not info.get('requested_serial_exists'):
-                raise RuntimeError('A porta serial informada não existe na Pi. Conecte o Mega ou use simulação.')
+                print('Aviso: porta do Mega ausente; a aplicação iniciará e aguardará essa porta.', flush=True)
         if info["running"] or info["ports"]:
             raise RuntimeError("Já há processos/portas do Rover ativos na Pi. Pare-os primeiro: " +
                                json.dumps({"processos": info["running"], "portas": info["ports"]}))
@@ -930,7 +938,7 @@ def main():
                                       NAVIGATION_SOURCE=os.getenv("NAVIGATION_SOURCE", "station-navigation"),
                                       STATION_SOURCE=os.getenv("STATION_SOURCE", "station-nodered"))
             for key, default in (('NAVIGATION_CLEARANCE_M', '.10'), ('NAVIGATION_UNCERTAINTY_M', '.08'),
-                                 ('NAVIGATION_MAX_PWM', '90'), ('NAVIGATION_MIN_PWM', '60'),
+                                 ('NAVIGATION_MAX_PWM', '160'), ('NAVIGATION_MIN_PWM', '160'),
                                  ('NAVIGATION_TURN_PWM', '65')):
                 remote_environment[key] = os.getenv(key, default)
             try:

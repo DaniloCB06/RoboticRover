@@ -10,11 +10,13 @@ from .motors import MotorError, MotionExpired
 from .navigation import NavigationConfig
 from .protocol import parse_time
 from .station_clock import station_now
+from .search_pose import SearchPose
 
 STATION_NAVIGATION_SUPPORTED = True
+SEARCH_POSE_SUPPORTED = True
 
 
-class RoverNavigation:
+class RoverNavigation(SearchPose):
     def _init_navigation(self):
         self.visits_path = Path(os.getenv("ROVER_VISITED_TAGS_FILE", ".runtime/visited-tags.json"))
         self.visited_tags = set()
@@ -30,6 +32,7 @@ class RoverNavigation:
         self._navigation_frame = 0
         self._navigation_deadline = 0.0
         self._navigation_stopped_at = time.monotonic()
+        self._init_search_pose()
 
     def _run_apriltag_step(self, current):
         """Pi watchdog only. All image inference and steering run on the station."""
@@ -51,7 +54,8 @@ class RoverNavigation:
     def _navigation_fields(self):
         return {"visited_tags": sorted(self.visited_tags), "target_tag": self.target_tag,
                 "navigation_session": self.navigation_session, "navigation_implemented": True,
-                "navigation_stop_distance_m": self.navigation_config.stop_distance_m}
+                "navigation_stop_distance_m": self.navigation_config.stop_distance_m,
+                **self._search_pose_fields()}
 
     def _navigation_stop(self):
         self._navigation_deadline = 0.0
@@ -62,6 +66,8 @@ class RoverNavigation:
             self._navigation_stopped_at = time.monotonic()
 
     def _prepare_navigation(self, packet):
+        if self.controller.state != 'BUSCA':
+            self._cancel_search_pose()
         if packet.event_type == 'mode_command' or packet.data.get('action') == 'PARAR':
             self._navigation_deadline = 0.0
             self._navigation_stopped_at = time.monotonic()
@@ -70,6 +76,7 @@ class RoverNavigation:
             self.target_tag = None
             self._navigation_sequence = 0
             self._navigation_frame = 0
+            self._begin_search_pose()
 
     def complete_approach(self, tag, search_id):
         """Confirm arrival after stopping; persist the visit before granting manual control."""
@@ -88,6 +95,8 @@ class RoverNavigation:
 
     def _navigation_drive(self, packet):
         data, cfg = packet.data, self.navigation_config
+        if self.search_pose_status != 'ready':
+            raise ValueError('search_pose_not_ready')
         if self.controller.state not in {'BUSCA', 'APROXIMACAO'} or data['phase'] != self.controller.state:
             raise ValueError('navigation_phase_mismatch')
         left, right = data['left_pwm'], data['right_pwm']
@@ -132,6 +141,8 @@ class RoverNavigation:
             else:
                 if data['search_id'] != self.navigation_session:
                     raise ValueError('navigation_session_mismatch')
+                if action in {'drive', 'target'} and self.search_pose_status != 'ready':
+                    raise ValueError('search_pose_not_ready')
                 # Delayed autonomous commands must not stop an operator's new manual move.
                 if action in {'drive', 'stop', 'target'} and self.controller.state not in {'BUSCA', 'APROXIMACAO'}:
                     raise ValueError('navigation_not_active')
@@ -150,6 +161,8 @@ class RoverNavigation:
                     if self.controller.state not in {'BUSCA', 'APROXIMACAO'}:
                         raise ValueError('navigation_not_active')
                     self._navigation_stop()
+                    if self.search_pose_status == 'positioning':
+                        self._abort_search_pose('Preparação interrompida por comando de parada')
                 elif action == 'drive':
                     try:
                         self._navigation_drive(packet)

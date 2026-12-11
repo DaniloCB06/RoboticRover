@@ -102,6 +102,10 @@ class CompetitionRover(RoverMqtt):
         self.velocity = (0, 0)
         self.velocity_until = 0.0
 
+    def _on_motor_fault(self):
+        self._stop_drive()
+        self.collecting = False
+
     def _set_drive(self, vector, duration):
         self.velocity = vector
         self.velocity_until = time.monotonic() + duration if any(vector) and duration > 0 else 0.0

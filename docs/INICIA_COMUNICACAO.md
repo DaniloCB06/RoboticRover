@@ -42,7 +42,7 @@ Por padrão, o script conecta a `puc@puc.local`, solicita a senha SSH no própri
 
 Se o usuário ou caminho do projeto na Pi forem diferentes, use `--pi usuario@IP` e `--pi-dir /caminho/absoluto/RoboticRover`. `--mac-ip` permite informar o IPv4 do Mac quando necessário.
 
-O iniciador usa `MOTOR_BACKEND=serial` por padrão, independentemente de um `.env` remoto antigo. Sem Mega conectado, porta inequívoca ou firmware compatível, informa o erro; não troca silenciosamente para simulação. Para usar somente simulação, execute `.venv/bin/python inicia_comunicacao.py --motor-backend simulation`. Para o controle integrado com o Mega preparado, consulte [RR2](CONTROLE_INTEGRADO_RR2.md). O ensaio legado RR1 exige `--motor-firmware traction --motor-pwm 80`, pois continua limitado a PWM 120. As opções `--invert-left` e `--invert-right` ajustam o sentido das rodas. Isso vale nos modos local e competição.
+O iniciador usa `MOTOR_BACKEND=serial` por padrão, independentemente de um `.env` remoto antigo. Sem Mega conectado, mantém a aplicação ativa e tenta reconectar automaticamente. Uma porta ambígua exige `--serial-port`; firmware incompatível continua impedindo atuação física. Não troca silenciosamente para simulação. Para usar somente simulação, execute `.venv/bin/python inicia_comunicacao.py --motor-backend simulation`. Para o controle integrado com o Mega preparado, consulte [RR2](CONTROLE_INTEGRADO_RR2.md). O ensaio legado RR1 exige `--motor-firmware traction --motor-pwm 80`, pois continua limitado a PWM 120. As opções `--invert-left` e `--invert-right` ajustam o sentido das rodas. Isso vale nos modos local e competição.
 
 ## Processos iniciados
 
@@ -92,7 +92,7 @@ O iniciador sobe `roboticrover_pi3.station_vision` no Mac. A estação executa o
 ### Operação atual
 
 1. Abra **Busca ⚙** no cartão **Velocidade** e escolha a **Peça da próxima busca** no dropdown. A opção **Qualquer peça** aceita qualquer classe conhecida. A seleção fica salva na estação e é fixada para o ciclo ao entrar em BUSCA.
-2. Clique em **BUSCA**. Com imagens/detecções recentes, o Rover gira à esquerda enquanto procura uma tag não visitada. A estação confirma em dois quadros a mais próxima visível, entra em **APROXIMAÇÃO**, alinha e avança. Ao confirmar parada a até **18 cm estimados** (10 cm desejados + 8 cm de margem), registra a visita e entra em **MANUAL** automaticamente. O botão MANUAL ou Espaço permite interromper e assumir antes da chegada; essa interrupção não marca a tag como visitada.
+2. Clique em **BUSCA**. Primeiro a Pi posiciona Punho em 132,6°, Ombro em 233,7° e Base em 239,3°, mantendo as rodas paradas e sem alterar a garra. Após confirmar a preparação, com imagens/detecções recentes, o Rover gira à esquerda enquanto procura uma tag não visitada. A estação confirma em dois quadros a mais próxima visível, entra em **APROXIMAÇÃO**, alinha e avança. Ao confirmar parada a até **18 cm estimados** (10 cm desejados + 8 cm de margem), registra a visita e entra em **MANUAL** automaticamente. O botão MANUAL ou Espaço permite interromper e assumir antes da chegada; essa interrupção não marca a tag como visitada.
 3. Ao entrar no manual, a **Identificação de peças liga automaticamente** e o modelo é carregado na estação, mesmo antes de chegar o primeiro quadro. O alternador **Caixas das peças**, no canto inferior esquerdo, controla somente a visualização; ocultar caixas não pausa o modelo. YOLO roda apenas na estação e só infere enquanto a fase manual está autorizada. Há um quadro mais recente disponível e uma inferência em andamento, sem acumular fila. A câmera da arena permanece independente.
 4. Após reconhecer uma única classe em três quadros distintos, a estação salva a última peça identificada e habilita **Publicar artefato**. Outra classe confirmada substitui a peça salva e habilita uma nova publicação, inclusive se a anterior já tiver sido enviada. A ausência momentânea da peça na imagem ou a ocultação das caixas não apaga o resultado salvo. O cartão **Estado atual** mostra a peça traduzida e a confiança: verde com **(Desejada)** quando corresponde à escolha do ciclo; vermelho com **(Indesejável)** quando difere. A classe efetivamente identificada é publicada, inclusive quando indesejável; a seleção do dropdown nunca substitui o resultado do modelo.
 5. Clique em **Publicar artefato** para solicitar o envio. No modo local, o botão se chama **Registrar identificação (local)** e não contata o professor. Se sair do manual para BUSCA, ESPERA ou outra etapa sem clicar, a última identificação confirmada é solicitada automaticamente. Se nunca houve identificação válida, o log informa que não há artefato para publicar; nenhuma classe é inventada.
@@ -165,6 +165,34 @@ STATION_PUBLICATIONS_FILE=.runtime/vision-publications.json
 STATION_TAG_FAMILY=tag25h9
 NAVIGATION_SOURCE=station-navigation
 ```
+
+## Recuperação do controle manual
+
+Uma recusa de comando por falta de referência/retorno de uma junta não fecha a
+serial nem revoga o manual. A dashboard informa a indisponibilidade da junta;
+as demais juntas e as rodas continuam acessíveis. Os AX-12 ainda precisam de
+retorno válido para o Mega executar o movimento; a interface permite tentar
+novamente sem reiniciar a aplicação. Uma junta sem referência conhecida não
+recebe um ângulo inventado.
+
+Se o enlace USB com o Mega falhar, a Pi cancela a autonomia e mantém/permite
+selecionar o manual enquanto a estação está conectada. Uma nova conexão tenta
+HELLO, DISARM, CAPS e STATE em segundo plano, com intervalo de 3 segundos após
+cada tentativa. A dashboard e o cliente MQTT continuam ativos durante o reset e
+a negociação; não é necessário reiniciar o iniciador. A recuperação não envia
+ARM, PWM ou referências de servo automaticamente.
+
+Durante a indisponibilidade do Mega, a seleção de MANUAL, PARAR e ESPERA pode
+ser aceita em software com `execution: not_dispatched`; os movimentos são
+rejeitados como `motor_serial_reconnecting`, sem fila para executar depois.
+Ao perder/recuperar a serial, a dashboard solta os comandos mantidos e exige
+uma nova ação do operador. Alarmes são exibidos, mas não alteram por conta
+própria a autorização confirmada pelo Rover. O botão MANUAL também permite
+renovar a autorização quando o estado já aparece como Manual.
+
+Sem Pi/rede/heartbeat ou sem enlace físico disponível não há como executar
+movimentos. Os prazos dos comandos, CRC e watchdog do Mega continuam ativos.
+A recuperação de USB não repete movimentos anteriores nem retoma a busca.
 
 ## Encerramento e recuperação
 

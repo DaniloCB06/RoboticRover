@@ -20,7 +20,7 @@ from .controller import SimulatedController
 from .protocol import MAX_PAYLOAD_BYTES, envelope, read_packet
 from .protocol import parse_time, speed_percentages, servo_parameters, CommandExpired
 from .station_clock import station_now, clock_status
-from .motors import MotorError, MotionExpired, MotorConfig, configured_motors
+from .motors import MotorError, MotionExpired, CommandRejected, MotorConfig, configured_motors
 from .rover_navigation import RoverNavigation
 
 LOG = logging.getLogger("roboticrover.pi3")
@@ -39,6 +39,8 @@ class RoverMqtt(RoverNavigation):
         self._stop = threading.Event()
         self._started = time.monotonic()
         self._last_hardware_report = float('-inf')
+        self._recovery_thread = None
+        self._next_serial_recovery = 0.0
         self._init_navigation()
         self._client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
@@ -64,18 +66,54 @@ class RoverMqtt(RoverNavigation):
             client.subscribe(topic, options=options)
 
     def _tick(self, current):
+        if (self.motors is not None and (self.motors.serial is None or self.motors.fault)
+                and not self._stop.is_set() and current >= self._next_serial_recovery
+                and (self._recovery_thread is None or not self._recovery_thread.is_alive())):
+            self._next_serial_recovery = current + 3
+            self._recovery_thread = threading.Thread(target=self._recover_serial,
+                                                      args=(self.motors,), daemon=True)
+            self._recovery_thread.start()
         if self.motors is not None and self.motors.serial is not None and not self.motors.fault:
             try:
                 if self.motors.tick(current):
                     self._publish("rover/log", "log", {
                         "level": "INFO", "message": "Prazo do movimento encerrado; tração desarmada",
                     }, simulated=False)
-                if current - self._last_hardware_report >= .5:
-                    self._last_hardware_report = current
-                    self._publish('rover/telemetria', 'telemetry', {'hardware': self.motors.snapshot()}, simulated=False)
             except MotorError as exc:
                 self._motor_fault(exc)
+        if self.motors is not None and current - self._last_hardware_report >= .5:
+            self._last_hardware_report = current
+            self._publish('rover/telemetria', 'telemetry', {'hardware': self._hardware_snapshot()}, simulated=False)
+        self._run_search_pose(current)
         self._run_apriltag_step(current)
+
+    def _recover_serial(self, previous):
+        candidate = previous.new_connection()
+        installed = False
+        try:
+            # Handshake on a separate connection outside the MQTT/controller lock.
+            # HELLO/DISARM/CAPS/STATE never restore ARM, wheel PWM or servo targets.
+            candidate.start()
+            with self._lock:
+                if not self._stop.is_set() and self.motors is previous:
+                    self.motors = candidate
+                    installed = True
+                    self._navigation_deadline = 0.0
+                    self._navigation_stopped_at = time.monotonic()
+                    self._publish('rover/log', 'log', {'level': 'INFO',
+                        'message': 'Comunicação com o Mega recuperada; envie um novo comando manual'}, simulated=False)
+                    self._publish('rover/estado', 'state', {'state': self.controller.state,
+                        'reason': 'motor_serial_recovered'}, simulated=False)
+        except MotorError as exc:
+            LOG.warning('Mega indisponível; nova tentativa automática em 3 s: %s', exc)
+        finally:
+            if not installed:
+                try:
+                    candidate.close()
+                except MotorError:
+                    pass
+            with self._lock:
+                self._next_serial_recovery = time.monotonic() + 3
 
     def _watchdog(self, current):
         expired = self.controller.watchdog(at=current)
@@ -91,14 +129,22 @@ class RoverMqtt(RoverNavigation):
                 self._motor_fault(exc)
 
     def _motor_fault(self, error):
-        self.controller.state = "SEGURO_ESPERA"
-        self.controller.manual_authorized = False
+        self._cancel_search_pose('failed', str(error))
+        # Cancel autonomy while keeping manual access when the station is alive.
+        wants_manual = self.controller.manual_authorized or self.controller.state != 'SEGURO_ESPERA'
+        self.controller.manual_authorized = wants_manual and self.controller.station_ok()
+        self.controller.state = 'CAPTURA_MANUAL' if self.controller.manual_authorized else 'SEGURO_ESPERA'
+        self._navigation_deadline = 0.0
+        self._on_motor_fault()
         self._publish("rover/alarme", "alarm", {
             "code": "MOTOR_SERIAL_FAULT", "severity": "critical", "message": str(error),
         }, simulated=False)
         self._publish("rover/estado", "state", {
-            "state": "SEGURO_ESPERA", "reason": "Falha no enlace do Mega; reinicie o cliente para rearmar",
+            "state": self.controller.state, "reason": "Mega indisponível; reconexão automática e acesso manual preservado",
         }, simulated=False)
+
+    def _on_motor_fault(self):
+        pass
 
     def _status(self, online: bool) -> str:
         return envelope("status", {
@@ -114,7 +160,9 @@ class RoverMqtt(RoverNavigation):
 
     def _hardware_snapshot(self):
         if self.motors is not None:
-            return self.motors.snapshot()
+            return dict(self.motors.snapshot(),
+                        connection_id=f'{self.motors.session:08X}',
+                        reconnecting=self._recovery_thread is not None and self._recovery_thread.is_alive())
         return {'backend': 'simulation', 'protocol': 'RR2' if self.motion_config.firmware=='integrated' else 'RR1',
                 'max_pwm': self.motion_config.pwm, 'pwm_full_scale': 255,
                 'ramp_pwm_per_sec': 0, 'drive_mode': 'direct_pwm',
@@ -129,7 +177,7 @@ class RoverMqtt(RoverNavigation):
         if event_type == "state":
             data = dict(data, manual_enabled=self.controller.manual_authorized,
                         control_target=self.controller.control_target, **self.controller.selected_speeds)
-            data["hardware_actuation"] = self.motors is not None and not self.motors.fault
+            data["hardware_actuation"] = self.motors is not None and self.motors.serial is not None and not self.motors.fault
             data["motor_backend"] = "serial" if self.motors else "simulation"
             data['hardware'] = self._hardware_snapshot()
             data.update(self._navigation_fields())
@@ -233,7 +281,7 @@ class RoverMqtt(RoverNavigation):
                 self._prepare_navigation(packet)
                 self._on_accepted(packet)
                 self._publish("rover/estado", "state", {
-                    "state": decision.state,
+                    "state": self.controller.state,
                     "hardware_actuation": False,
                 }, simulated=True)
             LOG.info("Comando %s: %s (%s)", decision.command_id, decision.accepted, decision.reason)
@@ -251,6 +299,14 @@ class RoverMqtt(RoverNavigation):
     def _dispatch_motors(self, packet, decision):
         data = packet.data
         try:
+            if self.motors.serial is None or self.motors.fault:
+                if (packet.event_type == 'mode_command' and data['mode'] in {'CAPTURA_MANUAL', 'SEGURO_ESPERA'}
+                        or packet.event_type == 'manual_command' and data['action'] == 'PARAR'):
+                    return replace(decision, execution='not_dispatched', reason='manual_available_serial_reconnecting')
+                if packet.event_type == 'mode_command':
+                    self._motor_fault(MotorError(self.motors.fault or 'Mega desconectado'))
+                return replace(decision, accepted=False, state=self.controller.state,
+                               execution='not_dispatched', reason='motor_serial_reconnecting')
             if packet.event_type == "mode_command" or data.get("action") == "PARAR":
                 self.motors.stop()
                 return replace(decision, execution="mega_accepted", reason="mega_disarmed")
@@ -283,9 +339,21 @@ class RoverMqtt(RoverNavigation):
             return replace(decision, execution="mega_accepted", reason="mega_pwm_accepted_no_motion_feedback")
         except MotionExpired:
             return replace(decision, accepted=False, execution='not_dispatched', reason='command_expired_before_serial')
+        except CommandRejected as exc:
+            try:
+                self.motors.stop()
+            except MotorError as stop_error:
+                self._motor_fault(stop_error)
+            return replace(decision, accepted=False, state=self.controller.state,
+                           execution='not_dispatched', reason=str(exc))
         except MotorError as exc:
             self._motor_fault(exc)
-            return replace(decision, accepted=False, state="SEGURO_ESPERA", execution="failed", reason="motor_serial_fault")
+            # Mode selection and a stop request remain usable while USB recovers.
+            if (packet.event_type == 'mode_command' and data['mode'] in {'CAPTURA_MANUAL', 'SEGURO_ESPERA'}
+                    or packet.event_type == 'manual_command' and data['action'] == 'PARAR'):
+                return replace(decision, state=self.controller.state, execution='not_dispatched',
+                               reason='manual_available_serial_reconnecting')
+            return replace(decision, accepted=False, state=self.controller.state, execution="failed", reason="motor_serial_fault")
 
     def run(self):
         LOG.info("Iniciando cliente MQTT: %s", "tração USB de bancada" if self.motors else "simulação")
@@ -293,7 +361,11 @@ class RoverMqtt(RoverNavigation):
         last_mock = 0.0
         try:
             if self.motors is not None:
-                self.motors.start()
+                try:
+                    self.motors.start()
+                except MotorError as exc:
+                    LOG.warning('Iniciando sem Mega disponível; reconexão automática: %s', exc)
+                    self._motor_fault(exc)
             self._client.connect_async(self.config.host, self.config.port, keepalive=10)
             self._client.loop_start()
             while not self._stop.is_set():

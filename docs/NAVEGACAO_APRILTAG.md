@@ -4,7 +4,8 @@ O iniciador carrega o seguidor na **estação base**, junto ao detector `tag25h9
 A Pi transmite a câmera e valida os comandos antes de enviá-los ao Mega via RR2.
 Nenhum detector é executado na Pi; o firmware atual do Mega/ArbotiX é reutilizado.
 
-Ao clicar em **BUSCA**, o Rover gira à esquerda enquanto recebe quadros novos
+Ao clicar em **BUSCA**, o Rover primeiro posiciona o braço conforme a sequência
+abaixo, mantendo as rodas desarmadas. Depois gira à esquerda enquanto recebe quadros novos
 sem tags não visitadas. Ao ver uma candidata, para o giro e confirma em dois
 quadros a tag mais próxima **entre as visíveis**. A Pi confirma **APROXIMACAO**,
 trava o alvo e só então a estação envia referências de alinhamento e avanço.
@@ -14,8 +15,45 @@ mais próxima durante a aproximação.
 A câmera usa X positivo para a direita: uma tag à direita pede mais PWM na roda
 esquerda. Fora de aproximadamente 12,6° de alinhamento, o Rover gira no próprio
 eixo; dentro desse intervalo, avança e corrige a direção por diferença de PWM.
-Não há PID de velocidade das rodas nem rampa de aceleração. Perto do alvo, o
-valor de PWM solicitado é menor; isso não equivale a medir velocidade em m/s.
+Não há PID de velocidade das rodas nem rampa de aceleração. O avanço usa PWM
+160 e o giro usa PWM 65 por padrão; nas correções em curva, a roda interna
+pode receber menos PWM. Isso não equivale a medir velocidade em m/s.
+
+## Preparação do braço antes de cada busca
+
+A Pi executa sequencialmente, com as rodas desarmadas:
+
+| Ordem | Junta | Referência alvo |
+| --- | --- | --- |
+| 1 | S1 — Punho | 132,6° |
+| 2 | S3 — Ombro | 233,7° |
+| 3 | S4 — Base | 239,3° |
+
+A garra S2 não faz parte dessa sequência. O deslocamento usa o limite angular
+existente com percentual de 40% e renovações de até 300 ms, sem bloquear MQTT.
+Ombro/Base exigem retorno recente da ArbotiX dentro de 1° do alvo. Punho confirma
+somente a referência comandada dentro de 0,15°; não há sensor de posição física
+para S1. São exigidas duas atualizações de retorno/referência e 300 ms de
+estabilidade por junta. O firmware atual arredonda a saída convencional para
+graus inteiros: a referência de 132,6° corresponde aproximadamente a 133° no
+sinal de S1. A resolução efetiva depende também do servo/montagem.
+
+Sem referência de Punho, a Pi recupera a salva. Se nunca houve referência salva,
+o comando BUSCA define explicitamente 132,6° como referência inicial, podendo
+movimentar S1 diretamente. Os limites configurados das três juntas são conferidos
+antes de iniciar a sequência. Não há movimentação de braço no boot/reconexão.
+
+Enquanto `search_pose_status=positioning`, a estação mostra a junta em preparação
+e não envia comandos de giro, alvo ou parada de navegação: uma parada cancelaria
+a lease do próprio servo. A Pi bloqueia também `drive`/`target` até `ready`.
+O detector AprilTag pode continuar processando a imagem nessa fase, sem atuar
+nas rodas. Ao concluir Base, a estação volta a confirmar tags em quadros recentes.
+
+Cada junta tem até 20 segundos para confirmar posição. Falta de retorno, erro
+serial, MANUAL/PARAR/ESPERA ou perda de heartbeat interrompem a preparação.
+Uma falha leva ao manual quando há comunicação com a estação; nunca libera o
+giro por timeout. Para tentar novamente, o operador solicita outra BUSCA.
+A preparação reutiliza RR2; não exige regravar Mega ou ArbotiX.
 
 ## Distância e confirmação de chegada
 
@@ -58,8 +96,8 @@ Os PWM e a distância real de parada precisam ser conferidos no Rover montado.
 | --- | --- | --- |
 | `NAVIGATION_CLEARANCE_M` | `0.10` | Distância desejada, em metros |
 | `NAVIGATION_UNCERTAINTY_M` | `0.08` | Margem somada à distância desejada |
-| `NAVIGATION_MAX_PWM` | `90` | Teto autônomo, de 1 a 255 |
-| `NAVIGATION_MIN_PWM` | `60` | Referência de avanço perto do alvo |
+| `NAVIGATION_MAX_PWM` | `160` | Teto autônomo, de 1 a 255 |
+| `NAVIGATION_MIN_PWM` | `160` | Referência de avanço perto do alvo |
 | `NAVIGATION_TURN_PWM` | `65` | Giro de busca/alinhamento |
 
 `MIN_PWM` e `TURN_PWM` devem ser positivos e não exceder `MAX_PWM`.

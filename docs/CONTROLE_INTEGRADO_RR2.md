@@ -235,3 +235,20 @@ A alteração posterior da escala PWM
 0–255 exige a nova gravação do Mega descrita acima. A estação deve usar o iniciador
 atualizado; uma instalação nova da Pi precisa também dos módulos atualizados
 de `apps/rover/roboticrover_pi3` e do contrato de mensagens.
+
+
+## Recuperação de falhas sem reiniciar o manual
+
+A Pi distingue a recusa de uma junta (`CommandRejected`) da perda da serial.
+O NACK/4 de SERVO/SINIT informa referência/retorno indisponível e mantém o
+USB aberto. O comando é rejeitado, sem travar o manual nem as outras juntas.
+A serial perdida é fechada e substituída por uma sessão nova em segundo plano,
+com HELLO/DISARM/CAPS/STATE e nenhuma repetição de ARM, rodas ou servo.
+As tentativas têm intervalo de 3 segundos após cada conclusão.
+
+O modo manual permanece selecionável durante essa recuperação, com a estação
+conectada. Selecionar o modo não confirma execução física: movimentos só são
+enviados após o Mega voltar e receber uma nova ação válida do operador.
+A interface cancela teclas/botões mantidos ao mudar a conexão USB; CRC,
+expiração, heartbeat e watchdog continuam ativos. Não é necessário alterar o
+firmware do Mega ou da ArbotiX para essa recuperação no cliente da Pi.

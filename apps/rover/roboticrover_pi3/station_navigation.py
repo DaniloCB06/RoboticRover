@@ -50,6 +50,13 @@ class StationNavigation:
             self._nav_session = self.navigation_session
             self._nav_sequence = 0
             self._reset_station_navigation()
+        if self.mode == 'BUSCA' and self.search_pose_status != 'ready':
+            # A navigation STOP would cancel the servo lease, so send nothing here.
+            self._reset_station_navigation()
+            name = {1: 'Punho · 132,6°', 3: 'Ombro · 233,7°', 4: 'Base · 239,3°'}.get(self.search_pose_joint, 'braço')
+            self.navigation_status = ('Posicionando ' + name + ' antes da busca' if self.search_pose_status == 'positioning'
+                                      else self.search_pose_error or 'Aguardando preparação do braço')
+            return
         result = self.tag_result
         if (not self.apriltag_allowed() or not self.mqtt.is_connected() or self.apriltag_error
                 or not result or not self.latest

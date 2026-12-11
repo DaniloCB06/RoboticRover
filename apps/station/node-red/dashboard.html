@@ -442,8 +442,9 @@
     async function selectMode(mode){
       releaseHeld(false);
       if(mode==='SEGURO_ESPERA'){try{await command({kind:'mode',mode});}catch(error){reportError(error);}return;}
-      if(mode==='APROXIMACAO'||mode===state.mode)return;
+      if(mode==='APROXIMACAO')return;
       if(mode==='CAPTURA_MANUAL'&&!manualAllowed()){if(connected())await stop(true);return;}
+      if(mode===state.mode)return;
       if(controlBusy||!connected())return;
       controlBusy=true;++controlGeneration;updateControls();
       try {
@@ -469,6 +470,9 @@
     const servoReferenceAngle=info=>info?.target_deg??info?.commanded_deg??info?.saved_deg;
     async function move(action,angle=null){
       if(!manualAllowed())return;if(action==='PARAR'){stop(false);return;}if(controlBusy)return;
+      if(state.hardware?.backend==='serial'&&!state.hardware.connected){
+        releaseHeld(false);reportError(Error('Mega reconectando. O manual permanece disponível; envie um novo comando quando conectar.'));return;
+      }
       const target=state.target,arm=target==='manipulator';
       if(arm&&diagonalActions.has(action))return;
       if(movementAtZero(action,target)){stop(false);return;}
@@ -500,7 +504,7 @@
       $('servoAngle').min=limits[0];$('servoAngle').max=limits[1];
       const allowed=manualAllowed()&&!controlBusy,compatible=h?.protocol==='RR2';
       const feedbackFresh=joint<3||h?.backend==='simulation'||(info?.feedback_age_ms!=null&&info.feedback_age_ms<1500);
-      for(const id of ['servoMinus','servoPlus','servoHold'])$(id).disabled=!(allowed||(id==='servoHold'&&held?.action==='SERVO'&&manualAllowed()))||!compatible||!available||!feedbackFresh;
+      for(const id of ['servoMinus','servoPlus','servoHold'])$(id).disabled=!(allowed||(id==='servoHold'&&held?.action==='SERVO'&&manualAllowed()))||!compatible||!available;
       $('servoReference').disabled=!allowed||!compatible||joint>2||known||speedProfiles.manipulator.angular_speed_pct===0;
       $('servoReference').hidden=joint>2||known;
       $('servoReference').textContent=available?'Aplicar outro ângulo inicial':'Aplicar ângulo inicial';
@@ -509,9 +513,10 @@
       if(!servoAngleEdited&&servoReferenceAngle(info)!=null)$('servoAngle').value=servoReferenceAngle(info);
       $('servoReadout').textContent=(h?.backend==='simulation'?'Simulação · ':'')+'Referência: '+fmt(info?.commanded_deg)+' · alvo: '+fmt(info?.target_deg)+' · medida: '+fmt(info?.measured_deg)+(joint<3?' · salva: '+fmt(info?.saved_deg)+' (sem leitura de posição física)':feedbackFresh?'':' (aguardando retorno)');
       $('servoReferenceHint').textContent=joint>2?'Posição recebida automaticamente pela ArbotiX.':h?.servo_reference_memory_error?h.servo_reference_memory_error:!known&&available?'Referência salva: '+fmt(info.saved_deg)+'. O primeiro comando manual a recupera e pode movimentar o servo; confira a posição física.':info?.reference_source==='restored_estimate'?'Referência recuperada do histórico: posição estimada, sem leitura física.':known?'A referência permanece disponível para os próximos comandos ±5°.':'Sem referência salva. Aplicar o ângulo inicial pode movimentar o servo; confira a posição física.';
+      if(info?.error)$('servoReferenceHint').textContent=info.error+' · Os outros controles continuam disponíveis.';
       if(!h)return;
       const speeds=speedProfiles.rover,pwm=Math.round(255*speeds.linear_speed_pct/100),requested=h.target_pwm,actual=h.applied_pwm,enc=h.encoders;
-      $('hardwareReadout').textContent=(h.backend==='simulation'?'Simulação · sem atuação USB':h.connected?'Mega '+h.protocol+' conectado':'Mega indisponível')+' · avanço selecionado: PWM '+pwm+' · limite '+(h.max_pwm??255)+' · PWM direto'+(requested?' · PWM solicitado E/D: '+requested.join(' / '):'')+(actual?' · PWM no firmware E/D: '+actual.join(' / '):'')+(enc?' · encoders E/D: '+enc.join(' / '):'');
+      $('hardwareReadout').textContent=(h.backend==='simulation'?'Simulação · sem atuação USB':h.connected?'Mega '+h.protocol+' conectado':'Mega indisponível · reconexão automática · manual disponível')+' · avanço selecionado: PWM '+pwm+' · limite '+(h.max_pwm??255)+' · PWM direto'+(requested?' · PWM solicitado E/D: '+requested.join(' / '):'')+(actual?' · PWM no firmware E/D: '+actual.join(' / '):'')+(enc?' · encoders E/D: '+enc.join(' / '):'');
     }
     $('servoJoint').addEventListener('change',()=>{releaseHeld();servoAngleEdited=false;const joint=Number($('servoJoint').value),info=state.hardware?.servos?.[joint];$('servoAngle').value=servoReferenceAngle(info)??(joint<3?90:150);updateControls();});
     $('servoAngle').addEventListener('input',()=>{servoAngleEdited=true;});
@@ -551,9 +556,13 @@
         if(!state.history.some(h=>h.timestamp===item.timestamp))state.history.push(item);state.history=state.history.slice(-120);
         $('telemetrySource').textContent=(packet.simulated?'Valores simulados':'Telemetria recebida')+' · '+packet.source+' · '+new Date(packet.timestamp).toLocaleTimeString('pt-BR');if(!$('telemetryModal').hidden)renderTelemetry();
         }
-      }else if(packet.type==='alarm'){if(d.severity==='critical')state.manualEnabled=false;addEvent(packet,'alarm',(d.code||'Alarme')+' · '+(d.message||''),d.severity==='critical'?'error':'warn');}
+      }else if(packet.type==='alarm'){addEvent(packet,'alarm',(d.code||'Alarme')+' · '+(d.message||''),d.severity==='critical'?'error':'warn');}
       else if(packet.type==='log')addEvent(packet,'log',d.message||d.event||'Registro',d.level==='ERROR'?'error':d.level==='WARNING'?'warn':'info');
-      if(d.hardware&&packet.source===state.source&&timestamp>=state.hardwareTime){state.hardware=d.hardware;state.hardwareTime=timestamp;}
+      if(d.hardware&&packet.source===state.source&&timestamp>=state.hardwareTime){
+        const old=state.hardware,next=d.hardware;
+        if(next.backend==='serial'&&(!next.connected||(old?.connection_id&&next.connection_id!==old.connection_id)))releaseHeld(false);
+        state.hardware=next;state.hardwareTime=timestamp;
+      }
       updateControls();
     }
     async function snapshot(){try{const response=await fetch('/api/rover/snapshot');if(!response.ok)return;const snap=await response.json();state.history=(snap.history||[]).slice(-120);for(const p of [snap.status,snap.state,snap.telemetry,snap.last_ack,...(snap.events||snap.alarms||[]),...(snap.logs||[])])if(p)handle(p,true);}catch(error){localEvent('Não foi possível carregar o histórico.','warn');}}
@@ -579,7 +588,7 @@
       const detection=fresh?data.detection:null;
       if(fresh&&['BUSCA','APROXIMACAO'].includes(state.mode)){
         node.textContent=data.navigation_status||'Aguardando navegação';
-        node.title='Parada estimada: '+Math.round((data.navigation_stop_distance_m||.18)*100)+' cm da câmera · PWM autônomo máximo '+(data.navigation_max_pwm??90);
+        node.title='Parada estimada: '+Math.round((data.navigation_stop_distance_m||.18)*100)+' cm da câmera · PWM autônomo máximo '+(data.navigation_max_pwm??160);
         node.classList.remove('object-identified','object-unwanted');
         return;
       }
