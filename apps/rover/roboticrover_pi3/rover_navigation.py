@@ -4,16 +4,19 @@ import os
 from pathlib import Path
 import uuid
 import time
+import math
+import logging
 from datetime import timedelta
 
 from .motors import MotorError, MotionExpired
-from .navigation import NavigationConfig
+from .navigation import AUTONOMOUS_IGNORED_TAGS, NavigationConfig
 from .protocol import parse_time
 from .station_clock import station_now
 from .search_pose import SearchPose
 
 STATION_NAVIGATION_SUPPORTED = True
 SEARCH_POSE_SUPPORTED = True
+NAVIGATION_CONTROLS_REVISION = 4
 
 
 class RoverNavigation(SearchPose):
@@ -32,6 +35,10 @@ class RoverNavigation(SearchPose):
         self._navigation_frame = 0
         self._navigation_deadline = 0.0
         self._navigation_stopped_at = time.monotonic()
+        self.navigation_error = None
+        self.arrival_confirmed = False
+        self.arrival_distance_m = None
+        self._last_navigation_ack = float('-inf')
         self._init_search_pose()
 
     def _run_apriltag_step(self, current):
@@ -55,6 +62,8 @@ class RoverNavigation(SearchPose):
         return {"visited_tags": sorted(self.visited_tags), "target_tag": self.target_tag,
                 "navigation_session": self.navigation_session, "navigation_implemented": True,
                 "navigation_stop_distance_m": self.navigation_config.stop_distance_m,
+                "navigation_error": self.navigation_error, "arrival_confirmed": self.arrival_confirmed,
+                "arrival_distance_m": self.arrival_distance_m,
                 **self._search_pose_fields()}
 
     def _navigation_stop(self):
@@ -76,11 +85,19 @@ class RoverNavigation(SearchPose):
             self.target_tag = None
             self._navigation_sequence = 0
             self._navigation_frame = 0
+            self.navigation_error = None
+            self.arrival_confirmed = False
+            self.arrival_distance_m = None
             self._begin_search_pose()
 
-    def complete_approach(self, tag, search_id):
+    def complete_approach(self, tag, search_id, *, distance_m=None):
         """Confirm arrival after stopping; persist the visit before granting manual control."""
         with self._lock:
+            if tag in AUTONOMOUS_IGNORED_TAGS:
+                raise ValueError('navigation_tag_ignored')
+            if (type(distance_m) not in (int, float) or not math.isfinite(distance_m)
+                    or not 0 < distance_m <= self.navigation_config.stop_distance_m):
+                raise ValueError('arrival_distance_not_reached')
             if (search_id != self.navigation_session or tag != self.target_tag
                     or type(tag) is not int or not 0 <= tag <= 65535
                     or self.controller.state != "APROXIMACAO" or not self.controller.station_ok()
@@ -90,6 +107,8 @@ class RoverNavigation(SearchPose):
             self._save_visits(self.visited_tags | {tag})
             if not self.controller.approach_completed(enter_manual=True):
                 raise ValueError("arrival_not_authorized")
+            self.arrival_confirmed = True
+            self.arrival_distance_m = distance_m
             self._publish("rover/estado", "state", {"state": self.controller.state,
                           "reason": "approach_completed"}, simulated=self.motors is None)
 
@@ -100,10 +119,10 @@ class RoverNavigation(SearchPose):
         if self.controller.state not in {'BUSCA', 'APROXIMACAO'} or data['phase'] != self.controller.state:
             raise ValueError('navigation_phase_mismatch')
         left, right = data['left_pwm'], data['right_pwm']
-        if max(abs(left), abs(right)) > cfg.max_pwm:
+        if max(abs(left), abs(right)) > max(data['linear_pwm'], data['angular_pwm']):
             raise ValueError('navigation_pwm_limit')
         if self.controller.state == 'BUSCA':
-            if data.get('tag') is not None or left != -right or not -cfg.turn_pwm <= left <= 0:
+            if data.get('tag') is not None or left != -right or not -data['angular_pwm'] <= left <= 0:
                 raise ValueError('search_requires_left_rotation')
         elif data.get('tag') != self.target_tag or self.target_tag in self.visited_tags or (left < 0 and right < 0):
             raise ValueError('navigation_target_mismatch')
@@ -127,6 +146,8 @@ class RoverNavigation(SearchPose):
         action, tag = data['action'], data.get('tag')
         previous = self.controller.state
         try:
+            if action in {'target', 'drive', 'arrived'} and tag in AUTONOMOUS_IGNORED_TAGS:
+                raise ValueError('navigation_tag_ignored')
             if packet.source != os.getenv('NAVIGATION_SOURCE', 'station-navigation'):
                 raise ValueError('navigation_source_rejected')
             if packet.simulated and self.motors is not None:
@@ -187,7 +208,7 @@ class RoverNavigation(SearchPose):
                             or time.monotonic() - self._navigation_stopped_at < .20):
                         self._navigation_stop()
                         raise ValueError('arrival_requires_stopped_confirmation')
-                    self.complete_approach(tag, data['search_id'])
+                    self.complete_approach(tag, data['search_id'], distance_m=data['distance_m'])
             accepted, reason = True, 'mission_' + action
         except MotionExpired:
             reason = 'navigation_reference_expired'
@@ -200,12 +221,22 @@ class RoverNavigation(SearchPose):
                 self._stop_motors()
                 self.controller.state = 'SEGURO_ESPERA'
                 self.controller.manual_authorized = False
-        # Continuous steering uses QoS 0 and does not flood Wi-Fi with ACK/state pairs.
-        if action not in {'drive', 'stop'} or not accepted:
-            self._publish('rover/cmd/ack', 'ack', {'command_id': data['command_id'], 'accepted': accepted,
-                'reason': reason, 'state': self.controller.state,
-                'execution': 'mega_accepted' if accepted and self.motors else 'simulated_only',
-                'navigation': True}, simulated=self.motors is None)
+        # Periodic execution ACKs expose rejected/expired steering without a state flood.
+        if action != 'stop' or not accepted or time.monotonic() - self._last_navigation_ack >= .5:
+            self._navigation_ack(data, accepted, reason)
         if previous != self.controller.state or accepted and action in {'target', 'arrived', 'reset_visits'}:
             self._publish('rover/estado', 'state', {'state': self.controller.state, 'reason': reason},
                           simulated=self.motors is None)
+
+    def _navigation_ack(self, data, accepted, reason):
+        self._last_navigation_ack = time.monotonic()
+        logging.getLogger('roboticrover.pi3').log(logging.INFO if accepted else logging.WARNING,
+            'Navegação %s seq=%s aceita=%s estado=%s PWM=%s/%s motivo=%s distância=%s',
+            data.get('action'), data.get('sequence'), accepted, self.controller.state,
+            data.get('left_pwm'), data.get('right_pwm'), reason, data.get('distance_m'))
+        self._publish('rover/cmd/ack', 'ack', {'command_id': data.get('command_id'), 'accepted': accepted,
+            'reason': reason, 'state': self.controller.state,
+            'execution': ('mega_accepted' if self.motors else 'simulated_only') if accepted else 'not_dispatched',
+            'navigation': True, 'search_id': data.get('search_id'), 'sequence': data.get('sequence'),
+            'action': data.get('action'), 'frame_id': data.get('frame_id'),
+            'requested_pwm': [data.get('left_pwm'), data.get('right_pwm')]}, simulated=self.motors is None)

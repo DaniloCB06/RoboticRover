@@ -44,10 +44,11 @@ class SearchPose:
     def _abort_search_pose(self, reason):
         self.search_pose_status = 'failed'
         self.search_pose_error = reason
+        self.navigation_error = 'Preparação da busca interrompida: ' + reason
         self._navigation_deadline = 0.0
         self._stop_motors()
         self.controller.manual_authorized = self.controller.station_ok()
-        self.controller.state = 'CAPTURA_MANUAL' if self.controller.manual_authorized else 'SEGURO_ESPERA'
+        self.controller.state = 'SEGURO_ESPERA'
         self._publish('rover/log', 'log', {'level': 'WARNING',
             'message': 'Preparação da busca interrompida: ' + reason}, simulated=self.motors is None)
         self._publish('rover/estado', 'state', {'state': self.controller.state,

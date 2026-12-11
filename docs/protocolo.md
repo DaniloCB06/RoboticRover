@@ -151,22 +151,22 @@ Não há publicação se nenhuma peça válida foi reconhecida.
 
 A navegação usa envelope v1, `type: navigation_command`, origem `NAVIGATION_SOURCE`
 (padrão `station-navigation`), `command_id` UUID, `search_id`, `action`,
-`duration_ms: 250` e `expires_at`. A Pi publica `navigation_session` ao aceitar
+`duration_ms: 300` e `expires_at`. A Pi publica `navigation_session` ao aceitar
 BUSCA; todas as ações, exceto `reset_visits`, exigem esse ciclo e `sequence`
 inteiro crescente. `reset_visits` só é aceito em ESPERA.
 
 | Ação | Campos específicos | Efeito / QoS |
 | --- | --- | --- |
 | `target` | `tag` | Para e trava o alvo não visitado; BUSCA → APROXIMACAO; QoS 1 |
-| `drive` | `phase`, `tag` (nulo em BUSCA), `left_pwm`, `right_pwm`, `frame_id`, `observed_at` | PWM lógico das rodas; QoS 0 nas duas etapas da ponte |
+| `drive` | `phase`, `tag` (nulo em BUSCA), `left_pwm`, `right_pwm`, `linear_pwm`, `angular_pwm`, `frame_id`, `observed_at` | PWM lógico das rodas; QoS 0 nas duas etapas da ponte |
 | `stop` | Nenhum | Desarma a tração em BUSCA/APROXIMACAO; QoS 1 |
 | `arrived` | `tag`, `distance_m`, `frame_id`, `observed_at` | Confirma chegada após parada; QoS 1 |
 | `reset_visits` | Nenhum | Limpa a lista persistente em ESPERA; QoS 1 |
 
-`drive` e `arrived` têm `expires_at` de 300 ms e exigem observação de até
-350 ms. Os demais expiram em 2 s. `frame_id` deve crescer para cada comando
+`drive` e `arrived` têm `expires_at` de 500 ms e exigem observação de até
+750 ms. Os demais expiram em 2 s. `frame_id` deve crescer para cada comando
 baseado em imagem: republicar o mesmo quadro não renova movimento. A lease da
-tração é limitada a 250 ms, ao prazo do envelope e à idade do quadro. A busca
+tração é limitada a 300 ms, ao prazo do envelope e à idade do quadro. A busca
 aceita apenas giro à esquerda; a aproximação exige a tag travada, fase correta,
 heartbeat e PWM dentro do limite autônomo configurado na Pi. As polaridades
 físicas são aplicadas pelo mesmo adaptador serial usado no manual.
@@ -177,8 +177,10 @@ mantendo distância estimada de até 18 cm por 300 ms (padrões). A Pi exige
 Grava a tag em `.runtime/visited-tags.json` e entra diretamente em CAPTURA_MANUAL.
 A chegada repetida não cria outra visita. Retained, replay, fonte inesperada,
 fase/ciclo incorretos e referências vencidas não autorizam atuação.
-ACK/estado não são emitidos para cada renovação aceita de `drive`/`stop`, evitando
-tráfego contínuo extra. Rejeições e transições continuam sendo informadas.
+Cada `drive` recebe um ACK de execução ou rejeição; a estação aguarda essa
+confirmação antes de enviar a próxima referência, com limite de 10 Hz. Trazem `search_id`, `sequence`, `action`, `frame_id` e
+`requested_pwm`. Referências/observações vencidas também geram rejeição visível;
+a ponte da competição pode reportá-la com origem `competition-bridge`.
 
 A estação mantém a última identificação (`last_detection`), solicitações e seleção
 em `.runtime/vision-publications.json`. O resultado é salvo antes de qualquer
@@ -202,3 +204,17 @@ S3=233,7°, S4=239,3°. A Pi rejeita `drive` e `target` com
 `ready` sem enviar STOP de navegação durante a preparação dos servos.
 Uma parada de navegação recebida nessa etapa cancela a preparação e libera
 manual com heartbeat válido; o timeout nunca inicia as rodas.
+
+
+### Sliders autônomos e interrupção
+
+`linear_pwm` e `angular_pwm` são seleções de 0 a 255; o par E/D não pode exceder
+ambas. Em BUSCA, somente o giro à esquerda até `angular_pwm` é permitido. Na
+aproximação, os valores definem avanço e correção angular. `MOTOR_PWM` limita a
+saída física. Esses controles não alteram o perfil manual.
+
+`navigation_error`, `arrival_confirmed` e `arrival_distance_m` aparecem nos
+estados/status da Pi. Uma falha no automático vai a ESPERA, com acesso manual
+se houver heartbeat, sem registrar chegada. CAPTURA_MANUAL automática só ocorre
+em `complete_approach` com distância válida de até 18 cm por padrão. A Pi deve
+anunciar `NAVIGATION_CONTROLS_REVISION >= 3` para o iniciador aceitar a instalação.

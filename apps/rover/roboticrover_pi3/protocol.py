@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from .station_clock import station_now
+from .navigation import NAVIGATION_OBSERVATION_MAX_AGE
 
 VERSION = "1.0"
 MAX_PAYLOAD_BYTES = 4096
@@ -33,9 +34,10 @@ TOPICS = {
 
 
 class CommandExpired(ValueError):
-    def __init__(self, command_id, source):
+    def __init__(self, command_id, source, data=None, reason='command_expired_before_rover'):
         super().__init__('comando expirado ou TTL excessivo')
         self.command_id, self.source = command_id, source
+        self.data, self.reason = data or {}, reason
 
 
 def speed_percentages(data):
@@ -144,7 +146,7 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
         expiry = parse_time(data.get("expires_at"))
         seconds = (expiry - current).total_seconds()
         if seconds <= 0 or seconds > 10:
-            raise CommandExpired(command_id, obj['source'])
+            raise CommandExpired(command_id, obj['source'], data)
         if topic == "rover/cmd/modo":
             if not isinstance(data.get("mode"), str) or data["mode"] not in MODES:
                 raise ValueError("modo desconhecido")
@@ -169,14 +171,17 @@ def read_packet(topic: str, payload: bytes, *, received_at: Optional[datetime] =
                 if type(data.get('frame_id')) is not int or data['frame_id'] <= 0:
                     raise ValueError('quadro de navegação inválido')
                 observed = parse_time(data.get('observed_at'))
-                if not 0 <= (current - observed).total_seconds() <= .35:
-                    raise ValueError('observação de navegação vencida')
+                if not 0 <= (current - observed).total_seconds() <= NAVIGATION_OBSERVATION_MAX_AGE:
+                    raise CommandExpired(command_id, obj['source'], data, 'navigation_observation_expired')
             if action == 'drive':
                 if data.get('phase') not in {'BUSCA', 'APROXIMACAO'}:
                     raise ValueError('fase de navegação inválida')
                 if any(type(data.get(k)) is not int or not -255 <= data[k] <= 255
                        for k in ('left_pwm', 'right_pwm')):
                     raise ValueError('PWM de navegação inválido')
+                if any(type(data.get(k)) is not int or not 0 <= data[k] <= 255
+                       for k in ('linear_pwm', 'angular_pwm')):
+                    raise ValueError('PWM selecionado da navegação inválido')
             if action == 'arrived' and (type(data.get('distance_m')) not in (int, float)
                     or not math.isfinite(data['distance_m']) or data['distance_m'] <= 0):
                 raise ValueError('distância de chegada inválida')

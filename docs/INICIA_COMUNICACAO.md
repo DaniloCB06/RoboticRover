@@ -8,7 +8,8 @@ Na raiz do projeto no Mac:
 
 Essa execução já habilita controle físico **serial**, firmware **integrado RR2**,
 porta USB **automática**, PWM máximo **255**, câmera do Rover, visão na estação
-e dashboard. Os sliders iniciam em 40%, correspondentes a PWM 102 no Rover.
+e dashboard. No manual, os sliders iniciam em 40%, correspondentes a PWM 102 no Rover.
+No automático, usam as referências salvas; inicialmente, linear 160 e angular 65.
 Os comandos de movimento continuam sendo enviados pelo operador na dashboard.
 O PWM das rodas é aplicado diretamente aos dois lados na mesma atualização,
 sem rampa de aceleração. Os sentidos corrigidos valem para botões, setas e WASD.
@@ -65,7 +66,7 @@ A engrenagem permite **Usar conexão automática**, ajustar uma URL temporariame
 
 O botão **⤢** de cada câmera amplia a visão escolhida sobre toda a área esquerda, preservando os controles e os logs. Clique em **⤡** ou pressione **Esc** para restaurar as duas visões. A mudança de layout não reconecta os players. O botão **›** no cabeçalho dos registros recolhe os logs para uma faixa vertical à direita; **‹** expande novamente. Os eventos continuam sendo registrados enquanto o painel está recolhido, e essa preferência fica salva no navegador.
 
-O cartão **Velocidade** tem dois sliders, **Linear** e **Angular**, de 0% a 100%, ambos com padrão **40%** ao abrir/recarregar a página. Ao alternar entre **Pilotar Rover** e **Controlar braço**, os sliders mostram os valores próprios daquele destino, preservados durante a sessão. Linear controla avanço/ré no Rover e subir/descer no braço; angular controla giros no Rover e movimentos laterais no braço. Os valores acompanham cada comando manual, inclusive os enviados por WASD/setas. Alterar um slider sozinho não inicia movimento. As próximas renovações de um movimento mantido usam os novos valores; uma referência final zero solicita parada. A seleção da peça e as tags permanecem acessíveis pelo botão **Busca ⚙**.
+O cartão **Velocidade** tem dois sliders, **Linear** e **Angular**, de 0% a 100%, ambos com padrão **40%** ao abrir/recarregar a página. Ao alternar entre **Pilotar Rover** e **Controlar braço**, os sliders mostram os valores próprios daquele destino, preservados durante a sessão. Linear controla avanço/ré no Rover e subir/descer no braço; angular controla giros no Rover e movimentos laterais no braço. Os valores acompanham cada comando manual, inclusive os enviados por WASD/setas. Alterar um slider sozinho não inicia movimento. As próximas renovações de um movimento mantido usam os novos valores; uma referência final zero solicita parada. Em BUSCA/APROXIMACAO, o cartão muda para **Rover automático**: os sliders selecionam PWM linear e angular de 0 a 255 (100%), com zero pausando a componente. Os valores automáticos são salvos na estação e independem dos manuais. A seleção da peça e as tags permanecem acessíveis pelo botão **Busca ⚙**.
 
 Na tração USB, os sliders usam a escala PWM 0–255: 0% = 0, 40% = 102 e 100% = 255, com o valor visível ao lado de cada slider do Rover. O limite de saída padrão é 255. Um `--motor-pwm` menor limita a saída sem reescalar os sliders, e a interface informa esse limite. Regrave o Mega com o firmware integrado atualizado antes de usar a faixa completa; a versão anterior só aceita até 120. No modo integrado RR2, o braço usa a velocidade angular da junta selecionada. S1/S2 exigem aplicação explícita da referência inicial e S3/S4 usam a posição retornada pela ArbotiX. O painel separa referência de posição medida; detalhes e porta USB em [Controle integrado RR2](CONTROLE_INTEGRADO_RR2.md). Atualize **todo `apps/rover/roboticrover_pi3/` na Pi** antes de usar esta dashboard: o iniciador verifica o suporte a velocidades e recusa o cliente antigo, que ignoraria os sliders. Detalhes em [CONTROLE_MANUAL_MOTORES.md](CONTROLE_MANUAL_MOTORES.md).
 
@@ -117,9 +118,9 @@ O cartão e os logs distinguem **Pronto para publicar**, **Publicação aguardan
 
 A dashboard mostra **AprilTag alvo** e **Visitadas**. A lista pertence à Pi, persiste em `.runtime/visited-tags.json` e pode ser limpa em ESPERA. O alvo fica travado durante a aproximação e tags visitadas são excluídas da próxima escolha. A mais próxima é escolhida entre as tags visíveis, não entre locais desconhecidos da arena. A peça desejada não altera a escolha da tag: a identificação da peça continua apenas no manual.
 
-`RoverMqtt.complete_approach(tag, search_id)` verifica estado, sessão, alvo e heartbeat, pede parada, grava a visita e entra diretamente em `CAPTURA_MANUAL` com o manipulador selecionado. A estação confirma chegada por pelo menos três quadros distintos durante 300 ms; a Pi exige parada por pelo menos 200 ms. A distância é relativa ao centro óptico da câmera, sem compensação geométrica do para-choque.
+`RoverMqtt.complete_approach(tag, search_id, distance_m=...)` verifica estado, sessão, alvo e heartbeat, pede parada, grava a visita e entra diretamente em `CAPTURA_MANUAL` com o manipulador selecionado. A estação confirma chegada por pelo menos três quadros distintos durante 300 ms; a Pi exige parada por pelo menos 200 ms. A distância é relativa ao centro óptico da câmera, sem compensação geométrica do para-choque.
 
-Os comandos usam `rover/cmd/navigation` local ou `rover/<id>/cmd/rr/navigation` na arena: `target`, `drive`, `stop`, `arrived` e `reset_visits`. Comandos de movimento têm validade de até 300 ms e lease de até 250 ms, reduzida pela idade do quadro e pelo transporte. A Pi rejeita ciclos, sequências e quadros antigos. O watchdog do Mega continua independente. Detalhes em [protocolo.md](protocolo.md#missão-manual-e-navegação-apriltag).
+Os comandos usam `rover/cmd/navigation` local ou `rover/<id>/cmd/rr/navigation` na arena: `target`, `drive`, `stop`, `arrived` e `reset_visits`. O envelope automático expira em 500 ms; a execução usa lease de até 300 ms, reduzida pela idade da referência/quadro e pelo transporte. A Pi rejeita ciclos, sequências e quadros antigos. O watchdog do Mega continua independente. A estação aguarda o ACK de cada referência automática, sem enfileirar movimentos, e usa uma imagem nova na próxima decisão. Detalhes em [protocolo.md](protocolo.md#missão-manual-e-navegação-apriltag).
 
 A API da dashboard mantém `GET /api/rover/vision` e aceita os seguintes corpos em `POST /api/rover/vision`:
 
@@ -175,8 +176,9 @@ retorno válido para o Mega executar o movimento; a interface permite tentar
 novamente sem reiniciar a aplicação. Uma junta sem referência conhecida não
 recebe um ângulo inventado.
 
-Se o enlace USB com o Mega falhar, a Pi cancela a autonomia e mantém/permite
-selecionar o manual enquanto a estação está conectada. Uma nova conexão tenta
+Se o enlace USB com o Mega falhar, a Pi cancela a autonomia e interrompe em
+ESPERA com acesso ao manual, sem registrar chegada. Se já estava no manual,
+preserva esse modo enquanto a estação está conectada. Uma nova conexão tenta
 HELLO, DISARM, CAPS e STATE em segundo plano, com intervalo de 3 segundos após
 cada tentativa. A dashboard e o cliente MQTT continuam ativos durante o reset e
 a negociação; não é necessário reiniciar o iniciador. A recuperação não envia

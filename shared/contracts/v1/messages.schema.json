@@ -630,6 +630,16 @@
               "type": "integer",
               "minimum": -255,
               "maximum": 255
+            },
+            "linear_pwm": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "angular_pwm": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
             }
           },
           "required": [
@@ -714,7 +724,9 @@
                 "required": [
                   "phase",
                   "left_pwm",
-                  "right_pwm"
+                  "right_pwm",
+                  "linear_pwm",
+                  "angular_pwm"
                 ]
               }
             },

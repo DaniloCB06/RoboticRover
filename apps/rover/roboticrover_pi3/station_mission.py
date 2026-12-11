@@ -13,7 +13,7 @@ from paho.mqtt.properties import Properties
 from .competition import ARTIFACTS, epoch_ms, message
 from .protocol import MODES, envelope, parse_time
 
-MANUAL_MODES = {"CAPTURA_MANUAL", "AGUARDANDO_PEGA", "SEGURO_ESPERA"}
+MANUAL_MODES = {"CAPTURA_MANUAL", "AGUARDANDO_PEGA"}
 AUTO_MODES = {"BUSCA", "APROXIMACAO"}
 
 
@@ -132,6 +132,8 @@ class StationMission:
             self.target_tag = tag if type(tag) is int and 0 <= tag <= 65535 else None
         if "navigation_session" in data:
             self.navigation_session = data["navigation_session"]
+        if 'navigation_error' in data:
+            self.navigation_error = data['navigation_error']
         if data.get('search_pose_status') in {'idle', 'positioning', 'ready', 'failed', 'cancelled'}:
             self.search_pose_status = data['search_pose_status']
             self.search_pose_joint = data.get('search_pose_joint') if type(data.get('search_pose_joint')) is int and data['search_pose_joint'] in (1, 3, 4) else None
@@ -316,17 +318,18 @@ class StationMission:
 
     def navigation_command(self, reference):
         if not self.mqtt.is_connected():
-            return
+            return False
         now = datetime.now(timezone.utc)
         short = reference['action'] in {'drive', 'arrived'}
         data = {"command_id": str(uuid.uuid4()), "search_id": self.navigation_session or "reset",
                 "duration_ms": self.navigation_config.lease_ms,
-                "expires_at": (now + timedelta(seconds=.30 if short else 2)).isoformat(), **reference}
+                "expires_at": (now + timedelta(seconds=.50 if short else 2)).isoformat(), **reference}
         properties = Properties(PacketTypes.PUBLISH)
         properties.MessageExpiryInterval = 1 if short else 2
-        self.mqtt.publish("rover/cmd/navigation", envelope("navigation_command", data, False,
+        info = self.mqtt.publish("rover/cmd/navigation", envelope("navigation_command", data, False,
             source=os.getenv("NAVIGATION_SOURCE", "station-navigation")),
             qos=0 if reference["action"] == "drive" else 1, retain=False, properties=properties)
+        return info.rc == mqtt.MQTT_ERR_SUCCESS
 
     def clear_visits(self):
         with self.lock:
@@ -344,13 +347,15 @@ class StationMission:
                 detection["published_conf"] = publication["conf"]
         return {"detection": detection, "desired_artifact": self.desired_artifact,
                 "search_desired": self.search_desired, "target_tag": self.target_tag,
-                "visited_tags": sorted(self.visited_tags), "navigation_error": self.navigation_error,
+                "visited_tags": sorted(self.visited_tags), "navigation_error": self.navigation_error or self._nav_ack_error,
                 "navigation_implemented": True, "tag_family": self.tag_family,
                 "navigation_status": self.navigation_status,
                 "search_pose_status": self.search_pose_status, "search_pose_joint": self.search_pose_joint,
                 "search_pose_error": self.search_pose_error,
                 "navigation_stop_distance_m": self.navigation_config.stop_distance_m,
                 "navigation_max_pwm": self.navigation_config.max_pwm,
+                "navigation_controls": {'linear_pwm': self.navigation_linear_pwm, 'angular_pwm': self.navigation_angular_pwm},
+                "navigation_last_ack": self.navigation_last_ack,
                 "publications": [{key: value for key, value in record.items() if key != "mid"}
                                  for record in list(self.outbox.values())[-16:]],
                 "tags": None}

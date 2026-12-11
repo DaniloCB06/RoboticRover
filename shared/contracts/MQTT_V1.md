@@ -76,12 +76,12 @@ Os estados desta versão são apenas uma demonstração de protocolo, não autom
 A origem autorizada padrão é `station-navigation`. A Pi informa `search_id` como
 `navigation_session`; cada comando do ciclo exige `sequence` crescente, exceto
 `reset_visits`, permitido apenas em ESPERA. `drive` traz `phase`, `tag`,
-`left_pwm`, `right_pwm`, `frame_id` e `observed_at`; só atua em BUSCA/APROXIMACAO
+`left_pwm`, `right_pwm`, `linear_pwm`, `angular_pwm`, `frame_id` e `observed_at`; só atua em BUSCA/APROXIMACAO
 com heartbeat e imagem recentes, até o limite autônomo configurado na Pi.
 `arrived` exige também `distance_m` e só libera manual após confirmação de parada.
 
-A validade de drive/arrived é 300 ms, a lease máxima é 250 ms e a idade da
-observação é limitada a 350 ms. Quadros não podem ser reutilizados para renovar
+A validade de drive/arrived é 500 ms, a lease máxima é 300 ms e a idade da
+observação é limitada a 750 ms. Quadros não podem ser reutilizados para renovar
 movimento. Fonte, retained, fase/ciclo, sequência, prazo e limites são verificados
 em `protocol.py`/`rover_navigation.py`; o JSON Schema documenta a forma, não essas
 condições temporais. A ponte da competição preserva QoS 0 de drive.

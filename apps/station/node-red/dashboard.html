@@ -168,7 +168,13 @@
     .control-pad[data-target="manipulator"] { min-height:390px; }
     .arm-panel { width:100%; display:grid; gap:8px; padding-top:35px; }
     .arm-panel label { display:grid; gap:5px; font-size:11px; color:var(--muted); }
-    .arm-panel select,.arm-panel input { width:100%; padding:7px; border:1px solid var(--line); border-radius:6px; background:#09111d; color:var(--text); }
+    .arm-panel input { width:100%; padding:7px; border:1px solid var(--line); border-radius:6px; background:#09111d; color:var(--text); }
+    .servo-joints { min-width:0; margin:0; padding:0; border:0; }
+    .servo-joints legend { padding:0; margin-bottom:5px; font-size:11px; color:var(--muted); }
+    .servo-joint-buttons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+    .servo-joint-buttons button { padding:10px 7px; border:1px solid #334158; border-radius:7px; background:#1c2838; font-size:12px; text-align:left; }
+    .servo-joint-buttons button[aria-pressed="true"] { color:var(--blue); background:#14283f; border-color:var(--blue); }
+    .servo-keyboard-hint { margin:0; font-size:11px; color:var(--muted); }
     .arm-buttons { display:flex; gap:6px; flex-wrap:wrap; }
     .arm-buttons button { flex:1; padding:8px; border:1px solid var(--line); border-radius:6px; background:#1c2838; }
     .hardware-readout { font-size:10px; line-height:1.5; color:var(--muted); overflow-wrap:anywhere; }
@@ -249,7 +255,13 @@
             <button id="controlTargetButton" type="button" aria-label="Alternar entre pilotar Rover e controlar braço" disabled>Pilotar Rover ⇄</button>
           </div>
           <section class="arm-panel" id="armPanel" aria-label="Controle individual dos servos" hidden>
-            <label>Junta<select id="servoJoint"><option value="1">S1 · Punho</option><option value="2">S2 · Garra</option><option value="3">S3 · Ombro</option><option value="4">S4 · Base</option></select></label>
+            <fieldset class="servo-joints"><legend>Junta</legend><div class="servo-joint-buttons">
+              <button type="button" data-servo-joint="1" aria-pressed="true">S1 · Punho</button>
+              <button type="button" data-servo-joint="2" aria-pressed="false">S2 · Garra</button>
+              <button type="button" data-servo-joint="3" aria-pressed="false">S3 · Ombro</button>
+              <button type="button" data-servo-joint="4" aria-pressed="false">S4 · Base</button>
+            </div></fieldset>
+            <p class="servo-keyboard-hint">Selecione a junta · W/D: +ângulo · S/A: −ângulo</p>
             <label>Ângulo alvo (°)<input id="servoAngle" required type="number" min="0" max="180" step="0.1" value="90"></label>
             <div class="arm-buttons"><button id="servoMinus" type="button">−5°</button><button id="servoPlus" type="button">+5°</button><button id="servoHold" type="button">Segurar até o alvo</button></div>
             <div class="arm-buttons"><button id="servoReference" type="button">Aplicar ângulo inicial</button><button id="servoStop" type="button">■ Parar</button></div>
@@ -287,7 +299,7 @@
           <div class="mission-tags"><small id="targetTag">AprilTag alvo: —</small><small id="visitedTags">Visitadas: —</small></div>
         </div>
   </section></div>
-  <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Como entrar no manual?</strong> Clique em MANUAL para solicitar parada e autorização ao Rover. BUSCA gira o Rover à esquerda até confirmar a AprilTag não visitada mais próxima no campo de visão; APROXIMAÇÃO segue esse alvo e libera o manual ao confirmar a parada. Durante BUSCA e APROXIMAÇÃO, o direcional permanece bloqueado.</p><p><strong>Identificação e publicação:</strong> abra Busca ⚙ no cartão Velocidade para escolher a peça da próxima busca. Ao entrar no manual, a identificação liga automaticamente. Caixas das peças mostra ou oculta apenas as marcações, sem parar o modelo. Em BUSCA e APROXIMAÇÃO, AprilTag também roda automaticamente; Caixas AprilTag controla apenas as caixas, IDs e distâncias. A última peça confirmada fica salva e é substituída quando outra peça é reconhecida. A peça confirmada aparece em verde como Desejada ou em vermelho como Indesejável. Publique pelo botão; se sair do manual com uma identificação confirmada ainda não publicada, a estação solicita o envio automaticamente.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> gira no próprio eixo à esquerda; <kbd>D</kbd> / <kbd>→</kbd> gira no próprio eixo à direita. Os ícones curvos representam esses giros. As quatro setas diagonais na tela fazem curvas para frente ou de ré; segure para mover e solte para parar. O PWM é aplicado diretamente aos dois motores na mesma atualização, sem aceleração gradual. Frente/ré usam a mesma magnitude nos dois lados; nas curvas os valores podem diferir. Essa atualização conjunta não mede nem sincroniza a velocidade física das rodas.</p><p><strong>Controlar braço:</strong> use o alternador e selecione S1..S4. ↑/→ aumenta o ângulo da junta; ↓/← diminui. Os botões ±5° pedem passos curtos e Segurar até o alvo mantém a referência angular. Punho/Garra recuperam a referência salva no primeiro comando manual; sem histórico, aplique o ângulo inicial. Ombro/Base usam o retorno da ArbotiX. Os comandos do braço mantêm as rodas paradas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação exige backend serial e firmware RR2 no Mega; o iniciador usa serial por padrão. No braço, escolha S1..S4: ±5° solicita passos e Segurar até o alvo renova o movimento. Punho/Garra guardam a última referência comandada na Pi. A recuperação é estimada e pode movimentar o servo; Ombro/Base usam a posição recebida da ArbotiX. Limites mecânicos e funcionamento sob carga precisam de calibração física.</p></div></section></div>
+  <div class="modal-backdrop" id="controlHelpModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="controlHelpTitle" tabindex="-1"><div class="modal-header"><h2 id="controlHelpTitle">Como controlar o Rover</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="help-copy"><p><strong>Como entrar no manual?</strong> Clique em MANUAL para solicitar parada e autorização ao Rover. BUSCA gira o Rover à esquerda até confirmar a AprilTag não visitada mais próxima no campo de visão; APROXIMAÇÃO segue esse alvo e libera o manual ao confirmar a parada. Durante BUSCA e APROXIMAÇÃO, o direcional permanece bloqueado.</p><p><strong>Identificação e publicação:</strong> abra Busca ⚙ no cartão Velocidade para escolher a peça da próxima busca. Ao entrar no manual, a identificação liga automaticamente. Caixas das peças mostra ou oculta apenas as marcações, sem parar o modelo. Em BUSCA e APROXIMAÇÃO, AprilTag também roda automaticamente; Caixas AprilTag controla apenas as caixas, IDs e distâncias. A última peça confirmada fica salva e é substituída quando outra peça é reconhecida. A peça confirmada aparece em verde como Desejada ou em vermelho como Indesejável. Publique pelo botão; se sair do manual com uma identificação confirmada ainda não publicada, a estação solicita o envio automaticamente.</p><p><strong>Velocidade automática:</strong> durante BUSCA e APROXIMAÇÃO, Linear define o PWM de avanço e Angular o PWM de busca/alinhamento. Ambos vão de 0 a 255; zero pausa essa componente. Os valores automáticos ficam salvos separadamente dos manuais.</p><p><strong>Parada forçada:</strong> pressione <kbd>Espaço</kbd> fora de campos de edição para parar a operação automática e solicitar o modo manual. A liberação depende da confirmação do Rover. Para retomar a busca automática, clique em <strong>BUSCA</strong>.</p><p><strong>Pilotar Rover:</strong> <kbd>W</kbd> / <kbd>↑</kbd> avança; <kbd>S</kbd> / <kbd>↓</kbd> recua; <kbd>A</kbd> / <kbd>←</kbd> gira no próprio eixo à esquerda; <kbd>D</kbd> / <kbd>→</kbd> gira no próprio eixo à direita. Os ícones curvos representam esses giros. As quatro setas diagonais na tela fazem curvas para frente ou de ré; segure para mover e solte para parar. O PWM é aplicado diretamente aos dois motores na mesma atualização, sem aceleração gradual. Frente/ré usam a mesma magnitude nos dois lados; nas curvas os valores podem diferir. Essa atualização conjunta não mede nem sincroniza a velocidade física das rodas.</p><p><strong>Controlar braço:</strong> use o alternador e selecione S1..S4. ↑/→ aumenta o ângulo da junta; ↓/← diminui. Os botões ±5° pedem passos curtos e Segurar até o alvo mantém a referência angular. Punho/Garra recuperam a referência salva no primeiro comando manual; sem histórico, aplique o ângulo inicial. Ombro/Base usam o retorno da ArbotiX. Os comandos do braço mantêm as rodas paradas.</p><p>Você também pode pressionar e segurar as setas na tela ou as teclas para movimentar; ao soltar, o controle envia PARAR. <kbd>■</kbd> ou <kbd>Esc</kbd> interrompe o controle manual. Enquanto você segura, a interface renova comandos de duração limitada. Sem renovação, a tração USB expira em até 300 ms configurados, além do tempo de processamento a medir em bancada. Trocar entre Rover e braço envia uma parada antes da troca. Perder conexão ou voltar ao automático bloqueia os controles.</p><p>A atuação exige backend serial e firmware RR2 no Mega; o iniciador usa serial por padrão. No braço, escolha S1..S4: ±5° solicita passos e Segurar até o alvo renova o movimento. Punho/Garra guardam a última referência comandada na Pi. A recuperação é estimada e pode movimentar o servo; Ombro/Base usam a posição recebida da ArbotiX. Limites mecânicos e funcionamento sob carga precisam de calibração física.</p></div></section></div>
   <div class="modal-backdrop" id="detailsModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="detailsTitle" tabindex="-1"><div class="modal-header"><h2 id="detailsTitle">Detalhes do evento</h2><button class="quiet-button" data-close type="button" aria-label="Fechar detalhes">Fechar ✕</button></div><pre id="eventDetails"></pre></section></div>
   <div class="modal-backdrop" id="telemetryModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="telemetryTitle" tabindex="-1"><div class="modal-header"><h2 id="telemetryTitle">Bateria e temperatura</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><div class="metric-grid"><div class="metric-card"><span class="eyebrow">Bateria</span><div class="metric-value" id="batteryValue">— %</div><canvas id="batteryChart" width="560" height="180" aria-label="Histórico da bateria"></canvas><small id="batterySummary">Sem amostras</small></div><div class="metric-card"><span class="eyebrow">Temperatura</span><div class="metric-value" id="temperatureValue">— °C</div><canvas id="temperatureChart" width="560" height="180" aria-label="Histórico da temperatura"></canvas><small id="temperatureSummary">Sem amostras</small></div></div><p class="source-note" id="telemetrySource">Telemetria MQTT · aguardando dados</p></section></div>
   <div class="modal-backdrop" id="cameraModal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="cameraTitle" tabindex="-1"><div class="modal-header"><h2 id="cameraTitle">Configurar câmera</h2><button class="quiet-button" data-close type="button">Fechar ✕</button></div><p>As duas câmeras conectam automaticamente. Ajustes manuais e pausas valem somente nesta página; ao recarregar, a conexão volta ao automático.</p><button class="quiet-button" id="automaticCamera" type="button">Usar conexão automática</button><form id="cameraForm"><label class="field">Transmissão<select id="cameraProtocol"><option value="mjpeg">MJPEG HTTP</option><option value="webrtc">WebRTC (WHEP)</option><option value="iframe">Player WebRTC</option></select></label><label class="field">Endereço do vídeo<input id="cameraUrl" type="url" placeholder="http://192.168.1.50:8080/?action=stream" required></label><button class="primary" type="submit">Conectar câmera</button><button class="quiet-button" id="disconnectCamera" type="button">Pausar nesta página</button></form></section></div>
@@ -301,6 +313,8 @@
     const cameras = Object.fromEntries(['rover','satellite'].map(view=>[view,{generation:0,pc:null,abort:null,healthAbort:null,healthTimer:null,retry:null,healthy:false,managed:false,running:false,lastError:null,override:null,configKey:null}]));
     let cameraDefaultsRequest=null,cameraDefaultsLoadedAt=0,settingsView='rover';
     const speedProfiles = {rover:{linear_speed_pct:40,angular_speed_pct:40},manipulator:{linear_speed_pct:40,angular_speed_pct:40}};
+    const navigationSpeeds={linear_pwm:160,angular_pwm:65};
+    let navigationSpeedsDirty=false,navigationSpeedsSending=false,navigationSpeedsTimer=null;
     const pending = new Map();
     const vision = {data:null,receivedAt:0,pending:false,revision:0,error:null};
     const overlays = {pieces:true,apriltag:true};
@@ -372,14 +386,15 @@
     }
     function clearPending(reason) {for(const request of pending.values()){clearTimeout(request.timer);request.reject(new Error(reason));}pending.clear();}
     function connected(){return state.ws&&state.online&&state.fresh;}
+    function automaticMode(){return ['BUSCA','APROXIMACAO'].includes(state.mode);}
     function manualAllowed(){return connected()&&state.manualEnabled&&!state.authorizing&&['CAPTURA_MANUAL','AGUARDANDO_PEGA','SEGURO_ESPERA'].includes(state.mode);}
     function updateControls(){
       if(held&&!manualAllowed()&&!state.authorizing)releaseHeld(false);
       const allowed=manualAllowed();$('controlPad').dataset.locked=String(!allowed);$('controlPad').setAttribute('aria-label',allowed?'Controle manual habilitado':'Controle manual bloqueado');
-      $('controlPad').dataset.target=state.target;
+      $('controlPad').dataset.target=automaticMode()?'rover':state.target;
       updateSpeeds();updateHardwareControls();
       document.querySelectorAll('[data-action]').forEach(b=>{
-        const arm=state.target==='manipulator',hidden=arm&&diagonalActions.has(b.dataset.action);
+        const arm=!automaticMode()&&state.target==='manipulator',hidden=arm&&diagonalActions.has(b.dataset.action);
         b.disabled=!allowed||hidden;b.setAttribute('aria-hidden',String(hidden));
         const label=({AVANCAR:arm?'Subir braço':'Avançar Rover',RECUAR:arm?'Descer braço':'Dar ré',
           ESQUERDA:arm?'Braço à esquerda':'Girar no próprio eixo à esquerda',DIREITA:arm?'Braço à direita':'Girar no próprio eixo à direita',
@@ -387,16 +402,17 @@
           RECUAR_ESQUERDA:'Dar ré em curva à esquerda',RECUAR_DIREITA:'Dar ré em curva à direita',PARAR:'Parar '+(arm?'braço':'Rover')})[b.dataset.action];
         b.setAttribute('aria-label',label);b.title=label;
       });
-      $('controlTargetButton').disabled=!allowed||controlBusy;$('controlTargetButton').textContent=(state.target==='manipulator'?'Controlar braço':'Pilotar Rover')+' ⇄';
+      $('controlTargetButton').disabled=!allowed||controlBusy;$('controlTargetButton').textContent=automaticMode()?'Controle automático':(state.target==='manipulator'?'Controlar braço':'Pilotar Rover')+' ⇄';
       document.querySelectorAll('[data-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.mode===state.mode||(b.dataset.mode==='CAPTURA_MANUAL'&&state.mode==='AGUARDANDO_PEGA')));b.disabled=b.dataset.mode==='APROXIMACAO'||(b.dataset.mode==='CAPTURA_MANUAL'?(!connected()||controlBusy||state.authorizing):(b.dataset.mode!=='SEGURO_ESPERA'&&!connected()));});
       updateVision();
     }
     function updateSpeeds(){
-      const speeds=speedProfiles[state.target],arm=state.target==='manipulator';
-      $('speedTarget').textContent=arm?'Braço':'Rover';
+      const automatic=automaticMode(),speeds=speedProfiles[state.target],arm=!automatic&&state.target==='manipulator';
+      $('speedTarget').textContent=automatic?'Rover automático':arm?'Braço':'Rover manual';
       for(const [prefix,key] of [['linear','linear_speed_pct'],['angular','angular_speed_pct']]){
-        const text=speeds[key]+'%'+(arm?'':' · PWM '+Math.round(255*speeds[key]/100));
-        $(prefix+'Speed').value=speeds[key];$(prefix+'SpeedValue').textContent=text;
+        const value=automatic?navigationSpeeds[prefix+'_pwm']:speeds[key];
+        const text=(automatic?Math.round(value*100/255):value)+'%'+(arm?'':' · PWM '+(automatic?value:Math.round(255*value/100)));
+        $(prefix+'Speed').max=automatic?'255':'100';$(prefix+'Speed').value=value;$(prefix+'SpeedValue').textContent=text;
         $(prefix+'Speed').setAttribute('aria-valuetext',text);
         $(prefix+'Speed').setAttribute('aria-label','Velocidade '+prefix+' do '+(arm?'braço':'Rover'));
       }
@@ -404,7 +420,17 @@
       $('speedScaleMin').textContent=arm?'0%':'0% · PWM 0';
       $('speedScaleMax').textContent=arm?'100%':'100% · PWM 255';
       const cap=state.hardware?.max_pwm??255;
-      $('speedHint').textContent=arm?'Angular: velocidade da junta selecionada, em % do limite de graus/s.':'Linear: avanço/ré · angular: giros · PWM direto nos dois motores.'+(cap<255?' Saída limitada a PWM '+cap+' pela configuração.':'');
+      $('speedHint').textContent=automatic?'Automático: linear controla avanço; angular controla busca e alinhamento. PWM 0 pausa essa componente. Alterações valem nos próximos quadros.':arm?'Angular: velocidade da junta selecionada, em % do limite de graus/s.':'Linear: avanço/ré · angular: giros · PWM direto nos dois motores.'+(cap<255?' Saída limitada a PWM '+cap+' pela configuração.':'');
+    }
+    async function flushNavigationSpeeds(){
+      if(navigationSpeedsSending||!navigationSpeedsDirty)return;
+      navigationSpeedsSending=true;navigationSpeedsDirty=false;
+      const selected={...navigationSpeeds};
+      try{
+        await visionRequest({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'navigation',...selected})});
+        if(!navigationSpeedsDirty&&vision.data)vision.data.navigation_controls=selected;
+      }catch(error){reportError(error);}
+      finally{navigationSpeedsSending=false;if(navigationSpeedsDirty)flushNavigationSpeeds();}
     }
     function movementAtZero(action,target){
       const speeds=speedProfiles[target];
@@ -414,6 +440,11 @@
     }
     for(const [prefix,key] of [['linear','linear_speed_pct'],['angular','angular_speed_pct']]){
       $(prefix+'Speed').addEventListener('input',()=>{
+        if(automaticMode()){
+          navigationSpeeds[prefix+'_pwm']=Number($(prefix+'Speed').value);navigationSpeedsDirty=true;
+          clearTimeout(navigationSpeedsTimer);navigationSpeedsTimer=setTimeout(flushNavigationSpeeds,120);
+          updateSpeeds();return;
+        }
         speedProfiles[state.target][key]=Number($(prefix+'Speed').value);updateSpeeds();updateHardwareControls();
         if(held&&movementAtZero(held.action,state.target))stop(false);
       });
@@ -466,7 +497,7 @@
       }
       catch(error){reportError(error);}finally{if(generation===controlGeneration)state.authorizing=false;updateControls();}
     }
-    let servoAngleEdited=false;
+    let servoAngleEdited=false,selectedServoJoint=1;
     const servoReferenceAngle=info=>info?.target_deg??info?.commanded_deg??info?.saved_deg;
     async function move(action,angle=null){
       if(!manualAllowed())return;if(action==='PARAR'){stop(false);return;}if(controlBusy)return;
@@ -476,7 +507,7 @@
       const target=state.target,arm=target==='manipulator';
       if(arm&&diagonalActions.has(action))return;
       if(movementAtZero(action,target)){stop(false);return;}
-      const joint=Number($('servoJoint').value),info=state.hardware?.servos?.[joint];
+      const joint=selectedServoJoint,info=state.hardware?.servos?.[joint];
       if(arm){
         if(angle===null&&['SERVO','SERVO_REF'].includes(action)&&!$('servoAngle').reportValidity())return;
         if(action!=='SERVO_REF'&&servoReferenceAngle(info)==null){reportError(Error('Defina o ângulo inicial de Punho/Garra ou aguarde a leitura de Ombro/Base.'));return;}
@@ -496,9 +527,9 @@
       }catch(error){reportError(error);}finally{controlBusy=false;updateControls();}
     }
     function updateHardwareControls(){
-      const arm=state.target==='manipulator',h=state.hardware;
+      const arm=!automaticMode()&&state.target==='manipulator',h=state.hardware;
       $('armPanel').hidden=!arm;
-      const joint=Number($('servoJoint').value),info=h?.servos?.[joint],known=info?.commanded_deg!=null;
+      const joint=selectedServoJoint,info=h?.servos?.[joint],known=info?.commanded_deg!=null;
       const available=known||(joint<3&&info?.saved_deg!=null);
       const limits=info?.limits_deg||[0,joint<3?180:300];
       $('servoAngle').min=limits[0];$('servoAngle').max=limits[1];
@@ -508,19 +539,33 @@
       $('servoReference').disabled=!allowed||!compatible||joint>2||known||speedProfiles.manipulator.angular_speed_pct===0;
       $('servoReference').hidden=joint>2||known;
       $('servoReference').textContent=available?'Aplicar outro ângulo inicial':'Aplicar ângulo inicial';
-      $('servoJoint').disabled=Boolean(held);$('servoStop').disabled=!manualAllowed();
+      document.querySelectorAll('[data-servo-joint]').forEach(button=>{
+        button.disabled=Boolean(held)||controlBusy;
+        button.setAttribute('aria-pressed',String(Number(button.dataset.servoJoint)===joint));
+      });
+      $('servoStop').disabled=!manualAllowed();
       const fmt=v=>typeof v==='number'?v.toFixed(1)+'°':'—';
       if(!servoAngleEdited&&servoReferenceAngle(info)!=null)$('servoAngle').value=servoReferenceAngle(info);
       $('servoReadout').textContent=(h?.backend==='simulation'?'Simulação · ':'')+'Referência: '+fmt(info?.commanded_deg)+' · alvo: '+fmt(info?.target_deg)+' · medida: '+fmt(info?.measured_deg)+(joint<3?' · salva: '+fmt(info?.saved_deg)+' (sem leitura de posição física)':feedbackFresh?'':' (aguardando retorno)');
       $('servoReferenceHint').textContent=joint>2?'Posição recebida automaticamente pela ArbotiX.':h?.servo_reference_memory_error?h.servo_reference_memory_error:!known&&available?'Referência salva: '+fmt(info.saved_deg)+'. O primeiro comando manual a recupera e pode movimentar o servo; confira a posição física.':info?.reference_source==='restored_estimate'?'Referência recuperada do histórico: posição estimada, sem leitura física.':known?'A referência permanece disponível para os próximos comandos ±5°.':'Sem referência salva. Aplicar o ângulo inicial pode movimentar o servo; confira a posição física.';
       if(info?.error)$('servoReferenceHint').textContent=info.error+' · Os outros controles continuam disponíveis.';
       if(!h)return;
-      const speeds=speedProfiles.rover,pwm=Math.round(255*speeds.linear_speed_pct/100),requested=h.target_pwm,actual=h.applied_pwm,enc=h.encoders;
+      const speeds=speedProfiles.rover,pwm=automaticMode()?navigationSpeeds.linear_pwm:Math.round(255*speeds.linear_speed_pct/100),requested=h.target_pwm,actual=h.applied_pwm,enc=h.encoders;
       $('hardwareReadout').textContent=(h.backend==='simulation'?'Simulação · sem atuação USB':h.connected?'Mega '+h.protocol+' conectado':'Mega indisponível · reconexão automática · manual disponível')+' · avanço selecionado: PWM '+pwm+' · limite '+(h.max_pwm??255)+' · PWM direto'+(requested?' · PWM solicitado E/D: '+requested.join(' / '):'')+(actual?' · PWM no firmware E/D: '+actual.join(' / '):'')+(enc?' · encoders E/D: '+enc.join(' / '):'');
+      if(automaticMode()){
+        const ack=vision.data?.navigation_last_ack;
+        $('hardwareReadout').textContent+=' · giro selecionado: PWM '+navigationSpeeds.angular_pwm+(ack?' · último comando automático: '+(ack.accepted?'aceito':'rejeitado · '+navigationProblem(ack.reason)):' · aguardando confirmação automática');
+      }
     }
-    $('servoJoint').addEventListener('change',()=>{releaseHeld();servoAngleEdited=false;const joint=Number($('servoJoint').value),info=state.hardware?.servos?.[joint];$('servoAngle').value=servoReferenceAngle(info)??(joint<3?90:150);updateControls();});
+    document.querySelectorAll('[data-servo-joint]').forEach(button=>button.addEventListener('click',()=>{
+      if(held||controlBusy)return;
+      selectedServoJoint=Number(button.dataset.servoJoint);servoAngleEdited=false;
+      const info=state.hardware?.servos?.[selectedServoJoint];
+      $('servoAngle').value=servoReferenceAngle(info)??(selectedServoJoint<3?90:150);
+      updateControls();
+    }));
     $('servoAngle').addEventListener('input',()=>{servoAngleEdited=true;});
-    for(const [id,delta] of [['servoMinus',-5],['servoPlus',5]])$(id).addEventListener('click',()=>{const info=state.hardware?.servos?.[$('servoJoint').value];if(servoReferenceAngle(info)!=null){servoAngleEdited=false;const limits=info.limits_deg;move('SERVO',Math.max(limits[0],Math.min(limits[1],servoReferenceAngle(info)+delta)));}});
+    for(const [id,delta] of [['servoMinus',-5],['servoPlus',5]])$(id).addEventListener('click',()=>{const info=state.hardware?.servos?.[selectedServoJoint];if(servoReferenceAngle(info)!=null){servoAngleEdited=false;const limits=info.limits_deg;move('SERVO',Math.max(limits[0],Math.min(limits[1],servoReferenceAngle(info)+delta)));}});
     $('servoReference').addEventListener('click',()=>move('SERVO_REF'));
     $('servoStop').addEventListener('click',()=>stop(false));
     $('servoHold').style.touchAction='none';
@@ -543,7 +588,7 @@
         if(!state.online){state.manualEnabled=false;clearPending('Rover desconectado.');}
         addEvent(packet,'status',state.online?'Rover conectado':'Rover desconectado',state.online?'info':'warn');
       }else if(packet.type==='state'){
-        if(timestamp>=state.latestStateTime){if(state.mode!==d.state||state.manualEnabled!==(d.manual_enabled===true))invalidateVision();state.latestStateTime=timestamp;state.manualEnabled=d.manual_enabled===true;state.mode=d.state;if(d.state==='AGUARDANDO_PEGA')state.target='manipulator';
+        if(timestamp>=state.latestStateTime){if(state.mode!==d.state||state.manualEnabled!==(d.manual_enabled===true))invalidateVision();state.latestStateTime=timestamp;state.manualEnabled=d.manual_enabled===true;state.mode=d.state;if(['rover','manipulator'].includes(d.control_target))state.target=d.control_target;
           $('currentState').textContent=labels[d.state]||d.state;$('currentState').title=d.reason||(d.hardware_actuation===false?'Validação sem atuação física':'Estado recebido');}
         addEvent(packet,'state',(labels[d.previous_state]||d.previous_state||'Início')+' → '+(labels[d.state]||d.state));
       }else if(packet.type==='ack'){
@@ -568,7 +613,7 @@
     async function snapshot(){try{const response=await fetch('/api/rover/snapshot');if(!response.ok)return;const snap=await response.json();state.history=(snap.history||[]).slice(-120);for(const p of [snap.status,snap.state,snap.telemetry,snap.last_ack,...(snap.events||snap.alarms||[]),...(snap.logs||[])])if(p)handle(p,true);}catch(error){localEvent('Não foi possível carregar o histórico.','warn');}}
     function connect(){const protocol=location.protocol==='https:'?'wss:':'ws:';socket=new WebSocket(protocol+'//'+location.host+'/ws/rover');socket.onopen=()=>{state.ws=true;$('wsStatus').textContent='WS: conectado';$('wsStatus').className='status online';snapshot();updateControls();};socket.onmessage=e=>{try{handle(JSON.parse(e.data));}catch(error){console.error(error);}};socket.onclose=()=>{state.ws=false;state.manualEnabled=false;$('wsStatus').textContent='WS: reconectando';$('wsStatus').className='status offline';clearPending('Conexão com a estação interrompida.');updateControls();setTimeout(connect,1500);};socket.onerror=()=>socket.close();}
     function invalidateVision(){vision.revision++;if(vision.data){vision.data.result=null;if(vision.data.apriltag)vision.data.apriltag.result=null;}drawVision();}
-    function visionAllowed(){return connected()&&state.manualEnabled&&['CAPTURA_MANUAL','AGUARDANDO_PEGA','SEGURO_ESPERA'].includes(state.mode);}
+    function visionAllowed(){return connected()&&state.manualEnabled&&['CAPTURA_MANUAL','AGUARDANDO_PEGA'].includes(state.mode);}
     function apriltagAllowed(){return connected()&&['BUSCA','APROXIMACAO'].includes(state.mode);}
     function visionCameraMatches(){
       if(!vision.data)return false;
@@ -582,10 +627,24 @@
     function publicationLabel(delivery){
       return ({draft:'Pronto para publicar',unmapped:'Classe sem tradução',waiting_server:'Publicação aguardando servidor',pending:'Aguardando confirmação',sent:'Recebido pelo broker do professor',local_only:'Registrado localmente',failed:'Falha na publicação',unconfirmed:'Envio sem confirmação',cancelled_round:'Cancelado: rodada encerrada'})[delivery]||'Identifique a peça na fase manual';
     }
+    function navigationProblem(reason){
+      return ({navigation_reference_expired:'O comando venceu antes de chegar ao Mega',
+        navigation_observation_expired:'A imagem usada para dirigir estava atrasada',
+        command_expired_before_rover:'O comando chegou atrasado à Pi',
+        bridge_navigation_observation_expired:'A ponte descartou uma observação atrasada',
+        bridge_command_expired_before_rover:'A ponte descartou um comando atrasado',
+        navigation_phase_mismatch:'Aguardando confirmação da fase do Rover',
+        search_pose_not_ready:'Aguardando a preparação do braço',
+        motor_serial_fault:'Comunicação com o Mega interrompida'})[reason]||reason;
+    }
     function updateDetectedObject(){
       const node=$('stateReason'),data=vision.data;
       const fresh=data&&performance.now()-vision.receivedAt<2500&&data.source===state.source&&connected();
       const detection=fresh?data.detection:null;
+      if(fresh&&data.navigation_error&&['SEGURO_ESPERA','BUSCA','APROXIMACAO'].includes(state.mode)){
+        node.textContent='Navegação: '+navigationProblem(data.navigation_error);
+        node.title='Este aviso não confirma chegada à AprilTag';node.classList.remove('object-identified');node.classList.add('object-unwanted');return;
+      }
       if(fresh&&['BUSCA','APROXIMACAO'].includes(state.mode)){
         node.textContent=data.navigation_status||'Aguardando navegação';
         node.title='Parada estimada: '+Math.round((data.navigation_stop_distance_m||.18)*100)+' cm da câmera · PWM autônomo máximo '+(data.navigation_max_pwm??160);
@@ -629,6 +688,12 @@
     $('clearVisits').addEventListener('click',()=>missionAction({action:'clear_visits'}));
     function updateVision(){
       const data=vision.data,fresh=data&&performance.now()-vision.receivedAt<2500;
+      if(fresh&&data.navigation_controls&&!navigationSpeedsDirty&&!navigationSpeedsSending&&
+          !['linearSpeed','angularSpeed'].includes(document.activeElement?.id)){
+        const c=data.navigation_controls;
+        if(Number.isInteger(c.linear_pwm)&&Number.isInteger(c.angular_pwm))Object.assign(navigationSpeeds,c);
+      }
+      if(automaticMode())updateSpeeds();
       const button=$('visionToggle');
       button.setAttribute('aria-checked',String(overlays.pieces));
       button.disabled=vision.pending||!fresh||!visionAllowed();

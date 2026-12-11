@@ -121,7 +121,7 @@ class StationVision(StationNavigation, StationMission):
 
     def on_connect(self, client, userdata, flags, reason, properties):
         if not reason.is_failure:
-            for topic in ("rover/status", "rover/estado"):
+            for topic in ("rover/status", "rover/estado", "rover/cmd/ack"):
                 client.subscribe(topic, qos=1)
 
     def on_disconnect(self, client, userdata, flags, reason, properties):
@@ -138,7 +138,7 @@ class StationVision(StationNavigation, StationMission):
             if len(msg.payload) > 4096:
                 return
             packet = json.loads(msg.payload)
-            expected = {"rover/status": "status", "rover/estado": "state"}.get(msg.topic)
+            expected = {"rover/status": "status", "rover/estado": "state", "rover/cmd/ack": "ack"}.get(msg.topic)
             if (not isinstance(packet, dict) or packet.get("version") != "1.0"
                     or packet.get("type") != expected or not isinstance(packet.get("data"), dict)
                     or not isinstance(packet.get("source"), str)):
@@ -148,6 +148,10 @@ class StationVision(StationNavigation, StationMission):
             if not -5 <= age <= MAX_ROVER_AGE:
                 return
             with self.lock:
+                if expected == 'ack':
+                    if packet['source'] in {self.source, 'competition-bridge'} and not msg.retain:
+                        self.apply_navigation_ack(packet['data'])
+                    return
                 self.apply_rover_packet(packet, msg.retain)
                 if not self.apriltag_allowed():
                     self.tag_result = None
@@ -222,12 +226,12 @@ class StationVision(StationNavigation, StationMission):
             detector = self.apriltag_detector
         if detector is None:
             detector = AprilTagDetector(self.tag_family)
-        # Serialize the native call with phase/toggle updates; recheck after imports.
+        # Check phase immediately before starting native work; never hold the MQTT lock during inference.
         with self.lock:
             if not self.apriltag_eligible() or generation != self.generation:
                 return None
             self.apriltag_detector = detector
-            return detector.detect(frame)
+        return detector.detect(frame)  # A phase change discards this in-flight result in infer_apriltags.
 
     async def infer_apriltags(self, stopped):
         processed = None
@@ -488,6 +492,8 @@ def handler_for(vision):
                     result = vision.clear_visits()
                 elif action == "apriltag" and type(body.get("enabled")) is bool:
                     result = vision.set_apriltag_enabled(body["enabled"])
+                elif action == 'navigation':
+                    result = vision.configure_navigation(body.get('linear_pwm'), body.get('angular_pwm'))
                 elif action == "inference" and type(body.get("enabled")) is bool:
                     result = vision.set_enabled(body["enabled"])
                 else:

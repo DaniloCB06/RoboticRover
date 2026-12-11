@@ -46,6 +46,29 @@ class AprilTagDetector:
             raise ValueError("O centro óptico deve estar dentro da resolução de calibração")
         self.detector = Detector(families=family, nthreads=1, quad_decimate=1.0,
                                  quad_sigma=0.0, refine_edges=1, decode_sharpening=0.25, debug=0)
+        half = self.tag_size_m / 2
+        # AprilTag canonical corner order matches OpenCV IPPE_SQUARE's object order.
+        self.object_corners = np.asarray([[-half, half, 0], [half, half, 0],
+                                          [half, -half, 0], [-half, -half, 0]], dtype=np.float64)
+
+    def _estimate_pose(self, corners, matrix):
+        cv, np = self.cv, self.np
+        for method in (cv.SOLVEPNP_IPPE_SQUARE, cv.SOLVEPNP_ITERATIVE):
+            try:
+                ok, rotation, translation = cv.solvePnP(self.object_corners,
+                    np.ascontiguousarray(corners, dtype=np.float64), matrix, np.zeros(5), flags=method)
+                if not ok or not np.isfinite(rotation).all() or not np.isfinite(translation).all():
+                    continue
+                pose = np.asarray(translation).reshape(3)
+                if pose[2] <= 0:
+                    continue
+                projected = cv.projectPoints(self.object_corners, rotation, translation, matrix, np.zeros(5))[0].reshape(4, 2)
+                error = float(np.sqrt(np.mean(np.sum((projected - corners) ** 2, axis=1))))
+                if math.isfinite(error) and error <= 5:
+                    return pose, error
+            except cv.error:
+                continue
+        return None, None
 
     def detect(self, frame):
         cv, np = self.cv, self.np
@@ -59,19 +82,23 @@ class AprilTagDetector:
         distorted = bool(np.any(self.distortion))
         if distorted:
             gray = cv.undistort(gray, matrix, self.distortion, None, matrix)
-        tags = self.detector.detect(np.ascontiguousarray(gray), estimate_tag_pose=True,
-                                   camera_params=(matrix[0, 0], matrix[1, 1], matrix[0, 2], matrix[1, 2]),
-                                   tag_size=self.tag_size_m)
+        # Native orthogonal-iteration pose emitted repeated "more than one new minima"
+        # failures in the field. Decode IDs/corners there and solve the square pose in OpenCV.
+        tags = self.detector.detect(np.ascontiguousarray(gray), estimate_tag_pose=False)
         boxes = []
         for tag in tags:
             if tag.hamming != 0:
                 continue
-            pose = np.asarray(tag.pose_t, dtype=float).reshape(-1)
             corners = np.asarray(tag.corners, dtype=float)
-            if pose.shape != (3,) or not np.isfinite(pose).all() or pose[2] <= 0:
-                continue
             if corners.shape != (4, 2) or not np.isfinite(corners).all():
                 continue
+            pose, reprojection_error = self._estimate_pose(corners, matrix)
+            if pose is None:
+                continue
+            center = np.asarray(tag.center, dtype=float).reshape(-1)
+            if center.shape != (2,) or not np.isfinite(center).all():
+                continue
+            bearing = math.atan2(float(center[0] - matrix[0, 2]), float(matrix[0, 0]))
             if distorted:
                 # The operator watches the original stream, not the rectified image.
                 rays = np.column_stack(((corners[:, 0] - matrix[0, 2]) / matrix[0, 0],
@@ -90,5 +117,6 @@ class AprilTagDetector:
             boxes.append({"id": int(tag.tag_id), "xyxy": xyxy,
                           "corners": [[float(x / width), float(y / height)] for x, y in corners],
                           "distance_m": distance, "x_m": float(pose[0]),
+                          "bearing_rad": bearing, "reprojection_error_px": round(reprojection_error, 3),
                           "depth_m": float(pose[2]), "estimated": not self.calibrated})
         return sorted(boxes, key=lambda box: box["distance_m"])[:32]

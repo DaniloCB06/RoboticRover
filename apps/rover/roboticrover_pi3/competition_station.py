@@ -12,7 +12,7 @@ from paho.mqtt.properties import Properties
 from paho.mqtt.subscribeoptions import SubscribeOptions
 
 from .competition import COMMANDS, OUTPUTS, Arena, load_competition_env, message
-from .protocol import envelope, read_packet
+from .protocol import CommandExpired, envelope, read_packet
 
 LOG = logging.getLogger(__name__)
 ARENA_LOCAL = "competition/arena/state"
@@ -75,6 +75,18 @@ class CompetitionStation:
             return
         try:
             packet = read_packet(msg.topic, msg.payload)
+        except CommandExpired as exc:
+            if suffix == 'navigation':
+                data = exc.data
+                self.local.publish('rover/cmd/ack', envelope('ack', {
+                    'command_id': data.get('command_id'), 'accepted': False,
+                    'reason': 'bridge_' + exc.reason, 'state': None,
+                    'execution': 'not_dispatched', 'navigation': True,
+                    'search_id': data.get('search_id'), 'sequence': data.get('sequence'),
+                    'action': data.get('action'),
+                    'requested_pwm': [data.get('left_pwm'), data.get('right_pwm')]
+                }, False, source='competition-bridge'), qos=1, retain=False)
+            return
         except ValueError:
             return
         props = Properties(PacketTypes.PUBLISH)

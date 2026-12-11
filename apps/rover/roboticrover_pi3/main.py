@@ -116,8 +116,12 @@ class RoverMqtt(RoverNavigation):
                 self._next_serial_recovery = time.monotonic() + 3
 
     def _watchdog(self, current):
+        previous = self.controller.state
         expired = self.controller.watchdog(at=current)
         if expired:
+            if previous in {'BUSCA', 'APROXIMACAO'}:
+                self.navigation_error = 'Busca interrompida: heartbeat da estação ausente'
+                self.arrival_confirmed = False
             self._stop_motors()
         return expired
 
@@ -129,11 +133,17 @@ class RoverMqtt(RoverNavigation):
                 self._motor_fault(exc)
 
     def _motor_fault(self, error):
+        LOG.error('Falha do Mega no estado %s: %s', self.controller.state, error)
+        previous = self.controller.state
+        was_manual = previous in {'CAPTURA_MANUAL', 'AGUARDANDO_PEGA'} and self.controller.manual_authorized
         self._cancel_search_pose('failed', str(error))
         # Cancel autonomy while keeping manual access when the station is alive.
         wants_manual = self.controller.manual_authorized or self.controller.state != 'SEGURO_ESPERA'
         self.controller.manual_authorized = wants_manual and self.controller.station_ok()
-        self.controller.state = 'CAPTURA_MANUAL' if self.controller.manual_authorized else 'SEGURO_ESPERA'
+        self.controller.state = 'CAPTURA_MANUAL' if was_manual and self.controller.manual_authorized else 'SEGURO_ESPERA'
+        if previous in {'BUSCA', 'APROXIMACAO'}:
+            self.navigation_error = 'Busca interrompida por falha no Mega: ' + str(error)
+            self.arrival_confirmed = False
         self._navigation_deadline = 0.0
         self._on_motor_fault()
         self._publish("rover/alarme", "alarm", {
@@ -230,6 +240,9 @@ class RoverMqtt(RoverNavigation):
         try:
             packet = read_packet(topic, payload)
         except CommandExpired as exc:
+            if (not retained and topic == 'rover/cmd/navigation'
+                    and exc.source == os.getenv('NAVIGATION_SOURCE', 'station-navigation')):
+                self._navigation_ack(exc.data, False, exc.reason)
             if not retained and exc.source == os.getenv('STATION_SOURCE','station-nodered'):
                 self._publish('rover/cmd/ack','ack',{'command_id':exc.command_id,'accepted':False,
                               'reason':'command_expired_before_rover','state':self.controller.state,

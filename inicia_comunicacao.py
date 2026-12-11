@@ -164,6 +164,7 @@ print(json.dumps({"connection": os.environ.get("SSH_CONNECTION", "").split(), "m
                   "mission_events": mission_events,
                   "station_navigation": getattr(__import__('roboticrover_pi3.rover_navigation', fromlist=['STATION_NAVIGATION_SUPPORTED']), 'STATION_NAVIGATION_SUPPORTED', False) if mission_events else False,
                   "search_pose": getattr(__import__('roboticrover_pi3.rover_navigation', fromlist=['SEARCH_POSE_SUPPORTED']), 'SEARCH_POSE_SUPPORTED', False) if mission_events else False,
+                  "navigation_controls_revision": getattr(__import__('roboticrover_pi3.rover_navigation', fromlist=['NAVIGATION_CONTROLS_REVISION']), 'NAVIGATION_CONTROLS_REVISION', 0) if mission_events else 0,
                   "speed_controls": speed_controls,
                   "integrated_controls": integrated_controls,
                   "station_clock": bool(getattr(__import__('roboticrover_pi3.station_clock',fromlist=['supports_raw_clock']),'supports_raw_clock',False)) if importlib.util.find_spec('roboticrover_pi3.station_clock') is not None else False,
@@ -380,6 +381,8 @@ class Launcher:
             raise RuntimeError('Atualize apps/rover/roboticrover_pi3 na Pi antes de iniciar: falta o seguidor AprilTag comandado pela estação.')
         if not info.get('search_pose'):
             raise RuntimeError('Atualize os módulos da Pi: falta a preparação do braço antes de BUSCA.')
+        if info.get('navigation_controls_revision', 0) < 4:
+            raise RuntimeError('Atualize os módulos da Pi: faltam as correções de envio automático e o bloqueio da AprilTag 0.')
         if info["missing"]:
             raise RuntimeError("Faltam módulos na Pi: " + ", ".join(info["missing"]))
         if not info.get("speed_controls"):
