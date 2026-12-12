@@ -1,41 +1,87 @@
 # RoboticRover — Equipe `rover04`
 
-Monorepo de software, comunicação MQTT, visão computacional, dashboard do operador e firmware do projeto **RoboticRover** (Competição Rover — *Mars 2020 / Perseverance*).
+> **Projeto final de ENG4061 — Projeto de Robótica, PUC-Rio.**
+
+Este repositório reúne a documentação, os códigos-fonte e os recursos de integração do RoboticRover, um rover terrestre teleoperado e semi-autônomo desenvolvido para a competição inspirada na missão *Mars 2020 / Perseverance*. Seu objetivo é localizar, identificar, coletar e transportar artefatos na arena até a área de descarga.
+
+## Principais funcionalidades
+
+- **Modo manual (teleoperação):** controle remoto do chassi e do manipulador pela interface do operador, conforme as fases permitidas pela competição. A integração definitiva do manipulador pelo software ainda está pendente.
+- **Modo autônomo:** navegação e aproximação dos artefatos com auxílio de marcadores AprilTag, conforme os objetivos da missão.
+- **Visão computacional:** identificação dos artefatos por YOLO na estação-base e utilização de AprilTags para orientação e aproximação.
+- **Locomoção e manipulação:** tração diferencial com motores LEGO NXT e manipulador com servos DYNAMIXEL e convencionais. O firmware definitivo ainda será incluído pela equipe.
+
+## 1. Arquitetura do sistema
+
+O sistema separa o processamento de alto nível, realizado pela Raspberry Pi 3 e pela estação-base, do controle de baixo nível dos atuadores, realizado pelo Arduino Mega 2560 e pela ArbotiX-M.
+
+### Hardware
+
+- **Processamento de alto nível:** Raspberry Pi 3, responsável pela interface embarcada de comunicação e captura de vídeo por webcam USB.
+- **Controle de baixo nível:** Arduino Mega 2560, alimentado pela USB da Raspberry Pi, e ArbotiX-M, alimentada diretamente pela bateria de 12 V.
+- **Locomoção:** dois motores LEGO NXT com encoders, acionados por ponte H DRV8833.
+- **Manipulador:** dois DYNAMIXEL AX-12A, um TowerPro MG996R e um SG90.
+- **Alimentação e segurança:** conversores XL6019 e LM2596, chave geral S2 para o ramo dos atuadores e botão de desligamento lógico da Raspberry Pi.
+
+O [diagrama de blocos elétrico](electronics/diagramas/arquitetura-eletrica.png) e a [documentação de eletrônica](electronics/eletronica.md) detalham a distribuição de energia e as conexões.
+
+### Software
+
+- **Software embarcado:** cliente Python da Raspberry Pi 3 (`roboticrover_pi3`), com máquina de estados, watchdog, câmera e comunicação MQTT.
+- **Visão computacional:** YOLO na estação-base e processamento de AprilTags.
+- **Estação-base:** Mosquitto (1883), Node-RED (1880, dashboard em `/dashboard`), MediaMTX (8890 WHIP/WHEP) e serviço de visão `station_vision` (8891).
+- **Comunicação:** Wi-Fi, MQTT v5, vídeo H.264 via WebRTC/WHIP e forwarding pela estação-base (`competition_station.py`). O enlace USB serial de bancada usa RR1, CRC-16 e 115200 baud; os ensaios Mega–ArbotiX utilizam Serial1 a 57600 baud. Esses parâmetros não definem o firmware definitivo.
+- **Servidor oficial da arena:** broker MQTT (1883), WebRTC (8889) e painel da arena (8080).
+
+O sistema opera em **dois modos principais**:
+- **Modo 1 (Local / Laboratório):** sem dependência do servidor do professor. O Mosquitto, Node-RED, MediaMTX e YOLO rodam localmente; a Pi conecta ao broker local via túnel SSH reverso (`18883 → 1883`) e envia vídeo WHIP para a estação.
+- **Modo 2 (Competição `rover04`):** a Pi e a ponte da estação conectam ao broker oficial do professor (`COMPETITION_HOST:1883`), a estação retransmite o vídeo H.264 da Pi via WHIP para o servidor sem recodificar, exibe a câmera da arena na Dashboard e publica `rover/rover04/detection`.
+
+## Estrutura do repositório
+
+- [`apps/rover/`](apps/rover/) — simulador e cliente embarcado da Raspberry Pi 3.
+- [`apps/station/`](apps/station/) — estação-base, Node-RED e dashboard do operador.
+- [`vision/`](vision/) — visão computacional, YOLO e AprilTags ([documentação](vision/README.md)).
+- [`electronics/`](electronics/) — arquitetura elétrica, diagramas e pinagem ([documentação](electronics/eletronica.md)).
+  - [`electronics/firmware/`](electronics/firmware/) — [firmwares de bancada e guias](electronics/firmware/firmware.md), separados do diretório reservado à versão definitiva.
+- [`shared/contracts/`](shared/contracts/) — contratos MQTT e schemas JSON.
+- [`infra/mqtt/`](infra/mqtt/) — configurações Mosquitto.
+- [`tests/`](tests/) e `apps/rover/tests/` — testes automatizados, harness C++ e QA de browser.
+- [`docs/`](docs/) — documentação técnica complementar.
+- [`inicia_comunicacao.py`](inicia_comunicacao.py) — inicializador unificado para Mac e Raspberry Pi 3.
+
+### Índice de documentação
+
+- [Contrato_de_interface_das_equipes.md](docs/Contrato_de_interface_das_equipes.md) — Contrato oficial da competição (regras, pontuação, MQTT, H.264/WHIP e homologação).
+- [ROADMAP_CODIGO_ROBOTICROVER_2026-11-16.md](docs/ROADMAP_CODIGO_ROBOTICROVER_2026-11-16.md) — Auditoria comparativa, evidências de testes e roadmap priorizado (`P0`–`P4`).
+- [docs/INICIA_COMUNICACAO.md](docs/INICIA_COMUNICACAO.md) — Guia completo do `inicia_comunicacao.py`, fluxo de missão YOLO e publicação de artefatos.
+- [docs/COMPETICAO_ROVER04.md](docs/COMPETICAO_ROVER04.md) — Roteiro de preparação e homologação da equipe `rover04`.
+- [docs/WEBRTC_FORWARD.md](docs/WEBRTC_FORWARD.md) — Arquitetura WebRTC (WHIP/WHEP) com MediaMTX e forwarding sem recodificação.
+- [docs/CONTROLE_MANUAL_MOTORES.md](docs/CONTROLE_MANUAL_MOTORES.md) — Protocolo USB serial `RR1`, perfis DRV8833/L298N e roteiro de bancada.
+- [docs/PI3_MQTT.md](docs/PI3_MQTT.md), [docs/PI3_CAMERA.md](docs/PI3_CAMERA.md) e [docs/PI3_PRIMEIRO_TESTE_2026-11-17.md](docs/PI3_PRIMEIRO_TESTE_2026-11-17.md) — Preparação e validação da Raspberry Pi 3 e da webcam USB.
+- [docs/protocolo.md](docs/protocolo.md), [docs/seguranca.md](docs/seguranca.md) e [docs/verificacao.md](docs/verificacao.md) — Protocolo MQTT interno, hardening/TLS e registros de verificação.
+- [electronics/eletronica.md](electronics/eletronica.md) — Arquitetura elétrica, alimentação, montagem e componentes.
+- [electronics/firmware/firmware.md](electronics/firmware/firmware.md) — Firmwares experimentais e guias de programação.
+- [vision/README.md](vision/README.md) — Documentação da visão computacional.
+- [TESTE_COMUNICACAO.md](docs/TESTE_COMUNICACAO.md) — Guia passo a passo de teste de comunicação em laboratório.
+
+---
 
 > **Aviso de segurança e estado atual:** o cliente padrão da Raspberry Pi 3 e o simulador rodam em modo **simulação** (`MOTOR_BACKEND=simulation`) e **não acionam hardware físico** sem habilitação explícita. A tração manual via USB serial (`RR1`) e o firmware de bancada (`rover_manual`) estão preparados e validados contra Mega virtual; o manipulador (braço/garra) ainda não possui atuação integrada via software. **Parada via MQTT não substitui uma chave física de emergência.**
 
----
+## 2. Objetivos detalhados do projeto
 
-## Sumário
-
-1. [Objetivos do Projeto](#1-objetivos-do-projeto)
-2. [Regras da Competição e Interface Oficial (`rover04`)](#2-regras-da-competição-e-interface-oficial-rover04)
-3. [Arquitetura do Sistema](#3-arquitetura-do-sistema)
-4. [O que Já Foi Feito](#4-o-que-já-foi-feito)
-5. [O que Deve Ser Feito (Pendências e Próximos Passos)](#5-o-que-deve-ser-feito-pendências-e-próximos-passos)
-6. [Inicialização Rápida com `inicia_comunicacao.py` (Mac + Raspberry Pi 3)](#6-inicialização-rápida-com-inicia_comunicacaopy-mac--raspberry-pi-3)
-7. [Instalação e Execução por Sistema Operacional (Com e Sem Docker)](#7-instalação-e-execução-por-sistema-operacional-com-e-sem-docker)
-8. [Como Operar, Visualizar e Testar](#8-como-operar-visualizar-e-testar)
-9. [Configuração (`.env`), Tópicos MQTT e Contratos](#9-configuração-env-tópicos-mqtt-e-contratos)
-10. [Estrutura do Repositório e Documentação](#10-estrutura-do-repositório-e-documentação)
-
----
-
-## 1. Objetivos do Projeto
-
-Construir e operar um rover terrestre teleoperado e semi-autônomo composto por **Raspberry Pi 3**, **Arduino Mega 2560**, **ArbotiX-M** (ou driver de servos), **webcam USB** e **estação-base (Ground Station)**, capaz de:
+Construir e operar um rover terrestre teleoperado e semi-autônomo composto por **Raspberry Pi 3**, **Arduino Mega 2560**, **ArbotiX-M**, **webcam USB** e **estação-base (Ground Station)**, capaz de:
 
 1. **Explorar a arena e aproximar-se de forma autônoma** dos artefatos espalhados no grid, orientando-se por marcadores **AprilTag** e visão computacional.
 2. **Identificar artefatos via YOLO** na estação-base (evitando sobrecarga da Raspberry Pi 3) e publicar a detecção oficial no broker da competição.
 3. **Permitir captura manual segura** do artefato pelo operador através da **Dashboard do Operador**, com separação explícita entre pilotagem do chassi e controle do manipulador, usando apenas o vídeo POV do robô e a câmera da arena.
 4. **Transportar e descarregar o artefato** na área de descarga (com busca de bônus para navegação autônoma até a descarga).
-5. **Cumprir integralmente o contrato oficial da competição** ([Contrato_de_interface_das_equipes.md](Contrato_de_interface_das_equipes.md)): telemetria MQTT isolada em `rover/rover04/#`, transmissão de vídeo H.264 via WebRTC/WHIP, watchdog/homem-morto ≤ 0,5 s e transparência total do modo (`MANUAL` vs `AUTONOMO`).
+5. **Cumprir integralmente o contrato oficial da competição** ([Contrato_de_interface_das_equipes.md](docs/Contrato_de_interface_das_equipes.md)): telemetria MQTT isolada em `rover/rover04/#`, transmissão de vídeo H.264 via WebRTC/WHIP, watchdog/homem-morto ≤ 0,5 s e transparência total do modo (`MANUAL` vs `AUTONOMO`).
 
----
+## 3. Regras da Competição e Interface Oficial (`rover04`)
 
-## 2. Regras da Competição e Interface Oficial (`rover04`)
-
-Resumo das regras oficiais descritas em [Contrato_de_interface_das_equipes.md](Contrato_de_interface_das_equipes.md):
+Resumo das regras oficiais descritas em [Contrato_de_interface_das_equipes.md](docs/Contrato_de_interface_das_equipes.md):
 
 - **Arena e Artefatos:** 8 artefatos distribuídos num grid (`hiperboloide`, `argola_pequena`, `argola_grande`, `cilindro`, `exotico`, podendo incluir `dados` conforme atualização do contrato). As **AprilTags** servem apenas para orientação e não valem pontos diretos.
 - **Pontuação por Artefato (marcada pelo juiz):**
@@ -63,45 +109,9 @@ Resumo das regras oficiais descritas em [Contrato_de_interface_das_equipes.md](C
 
 ---
 
-## 3. Arquitetura do Sistema
-
-```text
-┌─────────────────────────── ROVER (Hardware Embarcado) ───────────────────────────┐
-│                                                                                  │
-│  Webcam USB ──► Raspberry Pi 3 (camera.py + competition_video.py / aiortc)       │
-│                    │                                                             │
-│                    ├── Vídeo H.264 via WebRTC/WHIP ──────────────────────────┐   │
-│                    ├── FSM, Watchdog e Cliente MQTT (roboticrover_pi3) ◄──┐  │   │
-│                    │                                                      │  │   │
-│                    └── USB Serial 115200 (Protocolo RR1 + CRC-16)         │  │   │
-│                          ▼                                                │  │   │
-│                   Arduino Mega 2560 (Watchdog local + Ponte H)            │  │   │
-│                     ├── Ponte H (DRV8833 / L298N) ──► Motores LEGO NXT    │  │   │
-│                     └── Serial1 (57600) ──► ArbotiX-M ──► Servos AX-12A   │  │   │
-└───────────────────────────────────────────────────────────────────────────┼──┼───┘
-                                                                            │  │
-                         Wi-Fi / Rede Local (MQTT v5 + WebRTC)              │  │
-                                                                            ▼  ▼
-┌──────────────────────── ESTAÇÃO-BASE (Notebook / Mac / PC) ──────────────────────┐
-│  • Mosquitto local (:1883)       • Node-RED (:1880) + Dashboard (/dashboard)     │
-│  • MediaMTX (:8890 WHIP/WHEP)    • Visão YOLO na estação (station_vision :8891)  │
-│  • Ponte MQTT competição (competition_station.py) + Forwarding WHIP              │
-└───────────────────────────────────────┬──────────────────────────────────────────┘
-                                        │ Modo 2 (Competição: MQTT + WHIP)
-                                        ▼
-                       Servidor Oficial da Arena (rover04)
-                 Broker :1883 │ WebRTC :8889 │ Painel/Arena :8080
-```
-
-O sistema opera em **dois modos principais**:
-- **Modo 1 (Local / Laboratório):** sem dependência do servidor do professor. O Mosquitto, Node-RED, MediaMTX e YOLO rodam localmente; a Pi conecta ao broker local via túnel SSH reverso (`18883 → 1883`) e envia vídeo WHIP para a estação.
-- **Modo 2 (Competição `rover04`):** a Pi e a ponte da estação conectam ao broker oficial do professor (`COMPETITION_HOST:1883`), a estação retransmite o vídeo H.264 da Pi via WHIP para o servidor sem recodificar, exibe a câmera da arena na Dashboard e publica `rover/rover04/detection`.
-
----
-
 ## 4. O que Já Foi Feito
 
-Resumo consolidado do que já está implementado no repositório (detalhes e histórico de auditoria em [ROADMAP_CODIGO_ROBOTICROVER_2026-11-16.md](ROADMAP_CODIGO_ROBOTICROVER_2026-11-16.md)):
+Resumo consolidado do que já está implementado no repositório (detalhes e histórico de auditoria em [ROADMAP_CODIGO_ROBOTICROVER_2026-11-16.md](docs/ROADMAP_CODIGO_ROBOTICROVER_2026-11-16.md)):
 
 ### Comunicação, Protocolos e Infraestrutura
 - **Broker Mosquitto + Node-RED** configurados tanto para **Docker Compose** ([compose.yaml](compose.yaml)) quanto para **execução nativa sem Docker** (Windows, macOS e Linux).
@@ -126,15 +136,15 @@ Resumo consolidado do que já está implementado no repositório (detalhes e his
 - **Agente MQTT da competição** (`competition_rover.py`), **ponte MQTT da estação** (`competition_station.py`), **estação WebRTC** (`competition_forward.py`) e **detector CLI** (`vision/competition_detect.py`), implementando todos os tópicos de `rover/rover04/#` e assinatura de `arena/state` ([docs/COMPETICAO_ROVER04.md](docs/COMPETICAO_ROVER04.md)).
 
 ### Firmware e Ponte de Tração Manual
-- **Ponte USB serial opt-in** (`apps/rover/roboticrover_pi3/motors.py`) e **firmware seguro de tração** (`firmware/arduino-mega/rover_manual/rover_manual.ino` + `rover_protocol.h`): protocolo ASCII `RR1` com CRC-16, sessão/sequência, watchdog independente no Mega e perfis selecionáveis para **DRV8833** (`ROVER_DRIVER=1`) e **L298N** (`ROVER_DRIVER=2`), compilados com Arduino CLI e validados em 29 testes contra Mega virtual ([docs/CONTROLE_MANUAL_MOTORES.md](docs/CONTROLE_MANUAL_MOTORES.md)).
-- **Sketches de bancada e testes individuais** em `firmware/arduino-mega/` (`CodeMegaTestV1.0`, `controle_l298n_mega`, `skecth_nzt` para LEGO NXT + encoders, `sketch_MG996R`, `sketch_SG90`, `sketch_4Servos`) e `firmware/arbotix-board/` (`CodeArbotixTestV1.0` para servos DYNAMIXEL AX-12A) — ver [firmware/firmware.md](firmware/firmware.md).
+- **Ponte USB serial opt-in** (`apps/rover/roboticrover_pi3/motors.py`) e **firmware experimental de tração** (`electronics/firmware/testes/arduino-mega/rover_manual/rover_manual.ino` + `rover_protocol.h`): protocolo ASCII `RR1` com CRC-16, sessão/sequência, watchdog independente no Mega e perfis selecionáveis para **DRV8833** (`ROVER_DRIVER=1`) e **L298N** (`ROVER_DRIVER=2`), compilados com Arduino CLI e validados em 29 testes contra Mega virtual ([docs/CONTROLE_MANUAL_MOTORES.md](docs/CONTROLE_MANUAL_MOTORES.md)).
+- **Sketches de bancada e integração intermediária** em [electronics/firmware/testes/](electronics/firmware/firmware.md): Mega, ArbotiX-M, DRV8833, LEGO NXT, encoders e servos; ensaios anteriores com L298N preservados. O firmware definitivo será incluído posteriormente pela equipe.
 
 ---
 
 ## 5. O que Deve Ser Feito (Pendências e Próximos Passos)
 
 ### Prioridade Alta (Hardware em Bancada e Segurança Física)
-- [ ] **Ensaio físico da tração (`rover_manual.ino`):** confirmar o driver físico final (DRV8833 vs L298N), gravar o firmware no Arduino Mega 2560, testar com as rodas fora do chão (`MOTOR_BACKEND=serial`), calibrar sentido das rodas, PWM seguro, tempo de parada real e validar o watchdog de ≤ 0,5 s cortando o enlace.
+- [ ] **Ensaio físico da tração (`rover_manual.ino`):** utilizar o perfil DRV8833 (driver físico final), gravar o firmware no Arduino Mega 2560, testar com as rodas fora do chão (`MOTOR_BACKEND=serial`), calibrar sentido das rodas, PWM seguro, tempo de parada real e validar o watchdog de ≤ 0,5 s cortando o enlace.
 - [ ] **Chave física de emergência:** instalar corte físico de potência dos motores independente de software/MQTT.
 - [ ] **Encoders e controle de velocidade:** integrar leitura *interrupt-driven* dos encoders dos motores LEGO NXT no firmware principal e calibrar cinemática `(v, ω)` / PID de roda.
 - [ ] **Atuação real do manipulador (braço e garra):** fechar a arquitetura final (ArbotiX-M com AX-12A e/ou servos MG996R/SG90), calibrar limites angulares e integrar comandos reais de juntas/garra da Dashboard até o microcontrolador (mantendo a tração travada durante a captura).
@@ -387,34 +397,3 @@ Todas as variáveis de ambiente estão documentadas em [.env.example](.env.examp
 | `rover/rover04/mission` | 1 | sim | Lista opcional de tags (`ENCONTRADA` / `COLETADA`) |
 | `rover/rover04/cmd/{vel,stop,mode,arm,gripper}` | 0/1 | **não** | Comandos compatíveis com o contrato da competição |
 | `arena/state` | — | sim | Somente leitura (estado da rodada, tempo e manifesto publicados pelo servidor) |
-
----
-
-## 10. Estrutura do Repositório e Documentação
-
-```text
-inicia_comunicacao.py          Iniciador unificado (Mac + Raspberry Pi 3, Modos 1 e 2)
-apps/rover/rover/              Simulador completo do Rover (FSM, sensores artificiais, falhas)
-apps/rover/roboticrover_pi3/   Cliente real da Pi 3 (MQTT, câmera, WebRTC, competição, visão estação, ponte USB)
-apps/station/node-red/         Fluxos Node-RED (flows.json), Dashboard (dashboard.html), settings.js e sync-dashboard.js
-vision/                        YOLO (weights_model.pt, competition_detect.py) e seguidor AprilTag (seguidor_apriltag_pi3.py)
-firmware/arduino-mega/         rover_manual (RR1 + watchdog), CodeMegaTestV1.0, L298N, LEGO NXT e sketches de servos
-firmware/arbotix-board/        Firmware experimental da ArbotiX-M para servos DYNAMIXEL AX-12A
-shared/contracts/              JSON Schema v1 (messages.schema.json) e contrato MQTT_V1.md
-infra/mqtt/                    Configurações Mosquitto (desenvolvimento e estação local)
-tests/ e apps/rover/tests/     Suítes pytest, unittest, harness C++ do firmware e QA de browser
-docs/                          Documentação técnica detalhada
-```
-
-### Índice de Documentação
-
-- [Contrato_de_interface_das_equipes.md](Contrato_de_interface_das_equipes.md) — Contrato oficial da competição (regras, pontuação, MQTT, H.264/WHIP e homologação).
-- [ROADMAP_CODIGO_ROBOTICROVER_2026-11-16.md](ROADMAP_CODIGO_ROBOTICROVER_2026-11-16.md) — Auditoria comparativa, evidências de testes e roadmap priorizado (`P0`–`P4`).
-- [docs/INICIA_COMUNICACAO.md](docs/INICIA_COMUNICACAO.md) — Guia completo do `inicia_comunicacao.py`, fluxo de missão YOLO e publicação de artefatos.
-- [docs/COMPETICAO_ROVER04.md](docs/COMPETICAO_ROVER04.md) — Roteiro de preparação e homologação da equipe `rover04`.
-- [docs/WEBRTC_FORWARD.md](docs/WEBRTC_FORWARD.md) — Arquitetura WebRTC (WHIP/WHEP) com MediaMTX e forwarding sem recodificação.
-- [docs/CONTROLE_MANUAL_MOTORES.md](docs/CONTROLE_MANUAL_MOTORES.md) — Protocolo USB serial `RR1`, perfis DRV8833/L298N e roteiro de bancada.
-- [docs/PI3_MQTT.md](docs/PI3_MQTT.md), [docs/PI3_CAMERA.md](docs/PI3_CAMERA.md) e [docs/PI3_PRIMEIRO_TESTE_2026-11-17.md](docs/PI3_PRIMEIRO_TESTE_2026-11-17.md) — Preparação e validação da Raspberry Pi 3 e da webcam USB.
-- [docs/protocolo.md](docs/protocolo.md), [docs/seguranca.md](docs/seguranca.md) e [docs/verificacao.md](docs/verificacao.md) — Protocolo MQTT interno, hardening/TLS e registros de verificação.
-- [firmware/firmware.md](firmware/firmware.md) e [vision/README.md](vision/README.md) — Documentação dos firmwares e da visão computacional.
-- [TESTE_COMUNICACAO.md](TESTE_COMUNICACAO.md) — Guia passo a passo de teste de comunicação em laboratório.

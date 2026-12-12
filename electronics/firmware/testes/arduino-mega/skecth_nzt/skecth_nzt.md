@@ -1,5 +1,8 @@
 # LEGO NXT — Controle de Dois Motores com DRV8833
 
+> **Estado:** documentação de ensaio ou versão intermediária. Não representa o firmware definitivo; a arquitetura física final utiliza Arduino Mega e DRV8833.
+
+
 ## Objetivo
 
 Controlar dois motores LEGO NXT com um ATmega328P e um DRV8833, incluindo a leitura dos encoders de ambos os motores.

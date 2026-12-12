@@ -1,5 +1,8 @@
 # ArbotiX-M — Controle de Servomotores DYNAMIXEL
 
+> **Estado:** documentação de ensaio ou versão intermediária. Não representa o firmware definitivo; a arquitetura física final utiliza Arduino Mega e DRV8833.
+
+
 ## Objetivo
 
 Utilizar a ArbotiX-M como controladora dedicada aos servomotores DYNAMIXEL, recebendo comandos do Arduino Mega e retornando informações dos motores.

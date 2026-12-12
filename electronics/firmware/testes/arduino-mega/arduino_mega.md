@@ -1,8 +1,11 @@
 # Arduino — Firmwares de Controle e Comunicação
 
+> **Estado:** documentação de ensaio ou versão intermediária. Não representa o firmware definitivo; a arquitetura física final utiliza Arduino Mega e DRV8833.
+
+
 ## Objetivo
 
-Reunir os códigos de teste e integração dos atuadores do robô. O firmware integrado atual utiliza o **Arduino Mega 2560** como controlador central de seis motores: dois LEGO NXT, um MG996R, um SG90 e dois DYNAMIXEL AX-12A, estes últimos controlados por meio da ArbotiX-M.
+Reunir os códigos de teste e integração dos atuadores do robô. O firmware integrado experimental utiliza o **Arduino Mega 2560** como controlador central de seis motores: dois LEGO NXT, um MG996R, um SG90 e dois DYNAMIXEL AX-12A, estes últimos controlados por meio da ArbotiX-M.
 
 Os sketches independentes permanecem disponíveis para testes de subsistemas. Não devem ser carregados simultaneamente no mesmo microcontrolador.
 
@@ -16,9 +19,9 @@ Os sketches independentes permanecem disponíveis para testes de subsistemas. N�
 | [`sketch_MG996R/`](sketch_MG996R/) | `sketch_MG996R.ino` | Controle individual do MG996R |
 | [`sketch_SG90/`](sketch_SG90/) | `sketch_SG90.ino` | Controle individual do SG90 |
 | [`sketch_4Servos/`](sketch_4Servos/) | `sketch_4Servos.ino` | Controle integrado anterior dos dois NXT, MG996R e SG90 |
-| [`sketch_TodosServos/`](sketch_TodosServos/) | `sketch_TodosServos.ino` | Firmware integrado atual: dois NXT, MG996R, SG90 e dois AX-12A |
+| [`sketch_TodosServos/`](sketch_TodosServos/) | `sketch_TodosServos.ino` | Firmware integrado experimental: dois NXT, MG996R, SG90 e dois AX-12A |
 
-Os exemplos anteriores de NXT e servos convencionais foram desenvolvidos com a pinagem do ATmega328P (Uno/Nano). O firmware integrado atual é destinado ao Mega 2560, mantendo essa pinagem e acrescentando a interface Serial1.
+Os exemplos anteriores de NXT e servos convencionais foram desenvolvidos com a pinagem do ATmega328P (Uno/Nano). O firmware integrado experimental é destinado ao Mega 2560, mantendo essa pinagem e acrescentando a interface Serial1.
 
 ## Arquitetura do sistema
 
@@ -39,9 +42,9 @@ Arduino Mega 2560
                   └── AX-12A ID 4 (S4)
 ```
 
-A L298N não faz parte do firmware integrado atual. Seus sketches são testes separados e apresentam conflitos de pinagem com o controle dos NXT e servos.
+A L298N não faz parte do firmware integrado experimental. Seus sketches são testes separados e apresentam conflitos de pinagem com o controle dos NXT e servos.
 
-## Conexões elétricas — firmware integrado atual
+## Conexões elétricas — firmware integrado experimental
 
 ### DRV8833 e motores LEGO NXT
 
@@ -200,7 +203,7 @@ O Mega também imprime uma interpretação identificando S3 ou S4 e convertendo 
 - O Mega não envia comandos de movimento aos AX-12A na inicialização; a última posição solicitada é inicialmente desconhecida.
 - Os encoders fornecem contagens relativas, sem controle PID.
 - O controle reverso do NXT 2 mantém a lógica de PWM invertido no D11 do código original.
-- O watchdog de 350 ms pertence aos sketches antigos da L298N e não está presente no firmware integrado atual. Os NXT podem manter o último PWM após perda de comunicação.
+- O watchdog de 350 ms pertence aos sketches antigos da L298N e não está presente no firmware integrado experimental. Os NXT podem manter o último PWM após perda de comunicação.
 - `STOP` não desabilita os servos nem substitui uma parada de emergência física.
 - A versão integrada atual ainda requer validação de compilação, comunicação e funcionamento individual em bancada supervisionada.
 
@@ -217,16 +220,16 @@ Esta tabela não se aplica ao firmware integrado de seis motores.
 | IN3 | D6 |
 | IN4 | D7 |
 
-Os comandos antigos de tração no formato `pwmEsq,pwmDir` e o watchdog de 350 ms permanecem documentados para esses sketches, mas não estão disponíveis no firmware integrado atual.
+Os comandos antigos de tração no formato `pwmEsq,pwmDir` e o watchdog de 350 ms permanecem documentados para esses sketches, mas não estão disponíveis no firmware integrado experimental.
 
 ## Documentação detalhada
 
-- [Arduino Mega ↔ ArbotiX-M](CodeMegaTestV1.0/ArduinoToArbotix.md)
-- [LEGO NXT e DRV8833](skecth_nzt/LEGO_NXT.md)
-- [MG996R](sketch_MG996R/MG996R.md)
-- [SG90](sketch_SG90/SG90.md)
-- [Controle integrado anterior dos quatro motores](sketch_4Servos/Controle_Integrado.md)
-- [ArbotiX-M](../arbotix-board/arbotix.md)
+- [Arduino Mega ↔ ArbotiX-M](CodeMegaTestV1.0/CodeMegaTestV1.0.md)
+- [LEGO NXT e DRV8833](skecth_nzt/skecth_nzt.md)
+- [MG996R](sketch_MG996R/sketch_MG996R.md)
+- [SG90](sketch_SG90/sketch_SG90.md)
+- [Controle integrado anterior dos quatro motores](sketch_4Servos/sketch_4Servos.md)
+- [ArbotiX-M](../arbotix-board/arbotix_board.md)
 
 ## Uso
 

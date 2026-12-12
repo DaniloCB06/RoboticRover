@@ -1,5 +1,8 @@
 # Arduino Mega 2560 — Comunicação com ArbotiX-M
 
+> **Estado:** documentação de ensaio ou versão intermediária. Não representa o firmware definitivo; a arquitetura física final utiliza Arduino Mega e DRV8833.
+
+
 ## Objetivo
 
 Utilizar o Arduino Mega 2560 como intermediário na comunicação entre a Raspberry Pi 3 (ou computador) e a placa ArbotiX-M, responsável pelo controle dos servomotores DYNAMIXEL AX-12A.

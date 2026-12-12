@@ -53,7 +53,7 @@ Para rodar TODOS os testes do projeto:
 --------------------------------------------------------------------
 2) TESTAR O FIRMWARE NO MEGA (bancada, rodas no ar!)
 --------------------------------------------------------------------
-- Abra firmware/arduino-mega/controle_l298n_mega/controle_l298n_mega.ino
+- Abra electronics/firmware/testes/arduino-mega/controle_l298n_mega/controle_l298n_mega.ino
   na Arduino IDE e envie para o Mega.
 - No Serial Monitor (115200, "Nova linha") digite:  120,120
   -> os motores giram. Pare de enviar: em 350 ms eles desligam (watchdog).

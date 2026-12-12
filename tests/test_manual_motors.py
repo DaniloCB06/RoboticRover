@@ -26,7 +26,7 @@ def firmware_binary(tmp_path_factory):
         pytest.skip("Compilador C++ necessário para verificar o núcleo real do firmware")
     target = tmp_path_factory.mktemp("mega-virtual") / "firmware"
     subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror", "-I",
-                    str(ROOT / "firmware/arduino-mega/rover_manual"),
+                    str(ROOT / "electronics/firmware/testes/arduino-mega/rover_manual"),
                     str(ROOT / "tests/motor_firmware_harness.cpp"), "-o", str(target)],
                    check=True, capture_output=True, text=True)
     return target

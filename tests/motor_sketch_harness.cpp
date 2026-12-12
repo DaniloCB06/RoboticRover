@@ -3,7 +3,7 @@
 uint32_t clockMs=0;
 int outputs[70]={0};
 SerialStub Serial;
-#include "../firmware/arduino-mega/rover_manual/rover_manual.ino"
+#include "../electronics/firmware/testes/arduino-mega/rover_manual/rover_manual.ino"
 
 void send(uint32_t seq,const char *op,int a=0,int b=0,int ttl=0) {
   rover::Frame frame={1,seq,"",a,b,ttl};

@@ -72,8 +72,8 @@ def test_seguidor_com_controller_da_pi3():
 
 
 def test_firmware_tem_watchdog_e_nao_usa_pinos_18_19():
-    for caminho in ("firmware/arduino-mega/CodeMegaTestV1.0/CodeMegaTestV1.0.ino",
-                    "firmware/arduino-mega/controle_l298n_mega/controle_l298n_mega.ino"):
+    for caminho in ("electronics/firmware/testes/arduino-mega/CodeMegaTestV1.0/CodeMegaTestV1.0.ino",
+                    "electronics/firmware/testes/arduino-mega/controle_l298n_mega/controle_l298n_mega.ino"):
         texto = (ROOT / caminho).read_text(encoding="utf-8")
         assert "TIMEOUT_WATCHDOG_MS = 350" in texto
         assert "= 18;" not in texto and "= 19;" not in texto

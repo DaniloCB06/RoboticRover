@@ -56,7 +56,7 @@
 
 Ambiente utilizado: macOS/Darwin 21.6.0 x64, Python da `.venv` **3.12.3**, Node.js **22.14.0**, Node-RED **4.1.10**, Mosquitto **2.0.22** e Chrome **150.0.7871.125**. A integração foi executada **sem Docker**, com broker temporário em `18883` e Node-RED em `18880`, usando cópia do fluxo com endereço/client ID isolados. O fluxo do projeto envia heartbeat a cada **1 s**, compatível com timeout local de **4 s**.
 
-Inventário das frentes revisadas: `apps/rover/rover` (simulador), `apps/rover/roboticrover_pi3` (cliente Pi), `apps/station/node-red` (dashboard/fluxos), `shared/contracts` (contratos), `infra/mqtt` (broker), `firmware/arduino-mega`, `firmware/arbotix-board`, `vision`, `tests`, `apps/rover/tests` e `docs`. O ZIP e `.flows.json.backup` são snapshots históricos, não a fonte da dashboard e das regras manuais atuais.
+Inventário das frentes revisadas: `apps/rover/rover` (simulador), `apps/rover/roboticrover_pi3` (cliente Pi), `apps/station/node-red` (dashboard/fluxos), `shared/contracts` (contratos), `infra/mqtt` (broker), `electronics/firmware/testes/arduino-mega`, `electronics/firmware/testes/arbotix-board`, `vision`, `tests`, `apps/rover/tests` e `docs`. O ZIP e `.flows.json.backup` são snapshots históricos, não a fonte da dashboard e das regras manuais atuais.
 
 | Entrega verificada | Implementação | Evidência / limite |
 |---|---|---|
@@ -66,7 +66,7 @@ Inventário das frentes revisadas: `apps/rover/rover` (simulador), `apps/rover/r
 | Bloqueio visual, cliques/teclado e popups | `apps/station/node-red/dashboard.html`, `tests/dashboard_browser.cjs` | `node tests/dashboard_browser.cjs`, com Chrome temporário na porta de depuração `19222`: aprovado em desktop/mobile; transporte simulado nesse teste de UI |
 | Template HTML sincronizado | `apps/station/node-red/sync-dashboard.js` | Teste `test_dashboard_nodes_and_html_sync` garante igualdade com o HTML embutido em `flows.json` |
 | Remoção dos sensores de distância | Simuladores, schema, HTML, `flows.json`, backup, ZIP e documentação | Commit `48dc5ea`; `test_telemetry_rejects_removed_distance_sensor` rejeita o campo antigo |
-| Comunicação Mega/ArbotiX | `firmware/arduino-mega/`, `firmware/arbotix-board/` | Código lido; ensaios físicos relatados na documentação não foram reproduzidos; sem toolchain Arduino/PlatformIO disponível |
+| Comunicação Mega/ArbotiX | `electronics/firmware/testes/arduino-mega/`, `electronics/firmware/testes/arbotix-board/` | Código lido; ensaios físicos relatados na documentação não foram reproduzidos; sem toolchain Arduino/PlatformIO disponível |
 
 As fontes acadêmicas citadas na seção 1 não estão no checkout. A auditoria do software não confirma independentemente regras de competição, modelo de hardware, pesos YOLO ou autorização para uso de AprilTags.
 
@@ -105,7 +105,7 @@ Detalhes e comandos: [docs/PI3_CAMERA.md](docs/PI3_CAMERA.md).
 ### 2.4. Tração manual preparada em 24/11/2026 — sem ensaio físico
 
 Implementada ponte opt-in em `roboticrover_pi3/motors.py` e firmware
-`firmware/arduino-mega/rover_manual`, com perfis DRV8833/L298N, framing ASCII RR1,
+`electronics/firmware/testes/arduino-mega/rover_manual`, com perfis DRV8833/L298N, framing ASCII RR1,
 CRC-16, sessão/sequência, HELLO/ARM/DISARM/WHEELS e ACK correlacionado.
 A Pi limita referências pela validade MQTT; o Mega tem parser incremental e
 watchdog independente. A dashboard renova enquanto tecla/ponteiro estão

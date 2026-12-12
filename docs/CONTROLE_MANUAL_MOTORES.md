@@ -88,7 +88,7 @@ provisórios**, sem validação física. O Mega limita PWM a 120 e TTL a 500 ms.
 
 ## Firmware para o próximo teste
 
-Use o sketch firmware/arduino-mega/rover_manual/rover_manual.ino junto de
+Use o sketch electronics/firmware/testes/arduino-mega/rover_manual/rover_manual.ino junto de
 rover_protocol.h, na mesma pasta. Placa: **Mega 2560**.
 Os sketches antigos pwmEsq,pwmDir e M1/M2 não implementam RR1.
 
@@ -119,7 +119,7 @@ Compilar com Arduino CLI, sem upload:
 arduino-cli core install arduino:avr@1.8.6
 arduino-cli compile --fqbn arduino:avr:mega \
   --build-property build.extra_flags=-DROVER_DRIVER=1 \
-  firmware/arduino-mega/rover_manual
+  electronics/firmware/testes/arduino-mega/rover_manual
 ~~~
 
 Para L298N, use -DROVER_DRIVER=2. Na IDE, altere ROVER_DRIVER no sketch.

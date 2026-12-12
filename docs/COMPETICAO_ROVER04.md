@@ -1,6 +1,6 @@
 # Teste e homologação da equipe rover04
 
-O [contrato do professor](../Contrato_de_interface_das_equipes.md) define o tráfego externo. Este modo é separado do teste antigo de MQTT via túnel SSH. A Pi e a estação conectam ao broker da arena com o mesmo **usuário** `rover04` e IDs de cliente distintos. O Node-RED continua usando o Mosquitto local, sem credencial da arena no fluxo nem no navegador.
+O [contrato do professor](Contrato_de_interface_das_equipes.md) define o tráfego externo. Este modo é separado do teste antigo de MQTT via túnel SSH. A Pi e a estação conectam ao broker da arena com o mesmo **usuário** `rover04` e IDs de cliente distintos. O Node-RED continua usando o Mosquitto local, sem credencial da arena no fluxo nem no navegador.
 
 O roteiro de vídeo abaixo documenta o modo TCP anterior. A alternativa com **WebRTC em ambos os enlaces e forwarding nativo na estação** está em [WEBRTC_FORWARD.md](WEBRTC_FORWARD.md), com os comandos atualizados em `comandos_comunicacao.txt`. A nova cadeia passou no teste local; a validação com a Pi e a arena ficou pendente após a queda do roteador.
 

@@ -1,5 +1,8 @@
 # Controle Integrado — 2 LEGO NXT + MG996R + SG90
 
+> **Estado:** documentação de ensaio ou versão intermediária. Não representa o firmware definitivo; a arquitetura física final utiliza Arduino Mega e DRV8833.
+
+
 ## Objetivo
 
 Controlar quatro atuadores por um ATmega328P: **dois motores LEGO NXT com encoders**, um **MG996R** e um **SG90**, usando comandos independentes pelo Monitor Serial.

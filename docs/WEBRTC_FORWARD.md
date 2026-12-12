@@ -36,7 +36,7 @@ Os módulos `competition_video.py` e `competition_forward.py` devem ser atualiza
 
 ## Operação
 
-Siga a seção de competição de [comandos_comunicacao.txt](../comandos_comunicacao.txt). Os endereços `192.168.50.130` (Mac), `192.168.50.149` (Pi) e `192.168.50.3` (servidor) correspondem à rede da arena e devem ser conferidos após reconexões. Na queda do roteador, a Pi pode voltar à `LabIoT`; a sessão SSH antiga e os destinos na outra sub-rede deixam de funcionar.
+Siga a seção de competição de [comandos_comunicacao.txt](comandos_comunicacao.txt). Os endereços `192.168.50.130` (Mac), `192.168.50.149` (Pi) e `192.168.50.3` (servidor) correspondem à rede da arena e devem ser conferidos após reconexões. Na queda do roteador, a Pi pode voltar à `LabIoT`; a sessão SSH antiga e os destinos na outra sub-rede deixam de funcionar.
 
 No Mac, primeiro inicie `competition_forward --host IP_MAC`. Ele usa HTTP 8890 para WHIP/WHEP e UDP 8190 para a mídia WebRTC. A dashboard passa a receber a URL local WHEP por `ROVER_CAMERA_PROTOCOL=whep` e `ROVER_CAMERA_URL=http://127.0.0.1:8890/rover/rover04/whep`. Se havia configuração personalizada salva, atualize-a pela engrenagem.
 

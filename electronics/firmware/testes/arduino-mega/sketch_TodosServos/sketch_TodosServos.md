@@ -1,5 +1,8 @@
 # sketch_TodosServos — Controle integrado dos seis motores
 
+> **Estado:** documentação de ensaio ou versão intermediária. Não representa o firmware definitivo; a arquitetura física final utiliza Arduino Mega e DRV8833.
+
+
 ## Objetivo
 
 O firmware `sketch_TodosServos.ino` utiliza o Arduino Mega 2560 como controlador central de dois motores LEGO NXT, um servo MG996R, um servo SG90 e dois servomotores DYNAMIXEL AX-12A. Os NXT são controlados pela DRV8833, os servos convencionais pela biblioteca `Servo.h` e os AX-12A pela ArbotiX-M, que executa seu próprio firmware.
@@ -195,7 +198,7 @@ O Mega também imprime uma interpretação identificando S3 ou S4 e convertendo 
 - O Mega não envia comandos de movimento aos AX-12A na inicialização; a última posição solicitada é inicialmente desconhecida.
 - Os encoders fornecem contagens relativas, sem controle PID.
 - O controle reverso do NXT 2 mantém a lógica de PWM invertido no D11 do código original.
-- O watchdog de 350 ms pertence aos sketches antigos da L298N e não está presente no firmware integrado atual. Os NXT podem manter o último PWM após perda de comunicação.
+- O watchdog de 350 ms pertence aos sketches antigos da L298N e não está presente no firmware integrado experimental. Os NXT podem manter o último PWM após perda de comunicação.
 - `STOP` não desabilita os servos nem substitui uma parada de emergência física.
 - A versão integrada atual ainda requer validação de compilação, comunicação e funcionamento individual em bancada supervisionada.
 
@@ -221,8 +224,8 @@ S4 | AX-12 ID 4 | Angulo atual: 150.1 graus | Posicao: 512 | Velocidade bruta: 0
 
 ## Documentação relacionada
 
-- [Documentação dos firmwares Arduino](../README_arduino-mega.md)
-- [ArbotiX-M](../../arbotix-board/arbotix.md)
+- [Documentação dos firmwares Arduino](../arduino_mega.md)
+- [ArbotiX-M](../../arbotix-board/arbotix_board.md)
 
 ## Uso
 

@@ -1,5 +1,8 @@
 # MG996R — Controle de Posição
 
+> **Estado:** documentação de ensaio ou versão intermediária. Não representa o firmware definitivo; a arquitetura física final utiliza Arduino Mega e DRV8833.
+
+
 ## Objetivo
 
 Controlar um servomotor MG996R pelo ATmega328P (Arduino Uno/Nano), por comandos enviados pelo Monitor Serial.
